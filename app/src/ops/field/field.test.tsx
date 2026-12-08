@@ -81,6 +81,13 @@ describe('Field view', () => {
     void user;
   });
 
+  it('shows PDF blocks under the plan on the Floorplan tab', async () => {
+    opsStore().saveSector('rooms', (x) => { x.custom = [...x.custom, { id: 'cb-pdf', kind: 'pdf', name: 'Room map', on: true }]; });
+    await renderAs('crew', '/field/rooms?tab=floorplan');
+    expect(await screen.findByText('Room map')).toBeInTheDocument();
+    expect(screen.getByText('No PDF uploaded · Room map')).toBeInTheDocument();
+  });
+
   it('says so when instructions are empty, instead of showing a status', async () => {
     opsStore().unlockFinal('customer', 'instr', 'p-marcelo');
     opsStore().saveSector('customer', (x) => { x.blocks.instr.steps = []; });

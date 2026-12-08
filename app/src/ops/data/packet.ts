@@ -79,6 +79,14 @@ export interface FieldRef {
 
 export const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : '');
 
+/** PDF blocks, which travel with the floorplans: on the phone's Floorplan tab and in the packet after the plans. */
+export function fieldPdfs(s: Sector, owner: string): { key: string; name: string; file?: FileRef; notice: Notice | null }[] {
+  return s.custom.filter((c) => c.on && c.kind === 'pdf').map((c) => {
+    const notice = fileNotice(c.name, c.file, owner);
+    return { key: c.id, name: c.name, file: notice ? undefined : c.file, notice };
+  });
+}
+
 export function fieldRefs(s: Sector, owner: string): FieldRef[] {
   const out: FieldRef[] = [];
   const info = s.blocks.info;
@@ -91,11 +99,8 @@ export function fieldRefs(s: Sector, owner: string): FieldRef[] {
     const url = safeUrl(link.url);
     out.push({ key: 'link', name: link.label || 'External link', notice: url ? null : { title: 'No link set yet', text: `Contact ${owner}.`, icon: 'link' }, link: url ? { label: link.label || url, url } : undefined });
   }
-  s.custom.filter((c) => c.on && (c.kind === 'gallery' || c.kind === 'link' || c.kind === 'pdf')).forEach((c: CustomBlock) => {
-    if (c.kind === 'pdf') {
-      const notice = fileNotice(c.name, c.file, owner);
-      out.push({ key: c.id, name: c.name, notice, file: notice ? undefined : c.file });
-    } else if (c.kind === 'link') {
+  s.custom.filter((c) => c.on && (c.kind === 'gallery' || c.kind === 'link')).forEach((c: CustomBlock) => {
+    if (c.kind === 'link') {
       const url = safeUrl(c.url ?? '');
       out.push({ key: c.id, name: c.name, notice: url ? null : { title: 'No link set yet', text: `Contact ${owner}.`, icon: 'link' }, link: url ? { label: c.label || url, url } : undefined });
     } else {
@@ -112,9 +117,10 @@ export type FieldTab = 'floorplan' | 'materials' | 'info' | 'steps';
 export function fieldTabs(s: Sector): { id: FieldTab; label: string }[] {
   const tabs: { id: FieldTab; label: string }[] = [];
   const plans = PLAN_KINDS.some((k) => s.plans[k.key].required);
-  if (plans || !s.noFloorplans) tabs.push({ id: 'floorplan', label: 'Floorplan' });
+  const pdfs = s.custom.some((c) => c.on && c.kind === 'pdf');
+  if (plans || pdfs || !s.noFloorplans) tabs.push({ id: 'floorplan', label: 'Floorplan' });
   if (s.blocks.mainMat.on || s.blocks.netMat.on || s.custom.some((c) => c.on && c.kind === 'checklist')) tabs.push({ id: 'materials', label: 'Materials' });
-  if (s.blocks.info.on || s.blocks.link.on || s.custom.some((c) => c.on && (c.kind === 'gallery' || c.kind === 'link' || c.kind === 'pdf'))) tabs.push({ id: 'info', label: 'Information' });
+  if (s.blocks.info.on || s.blocks.link.on || s.custom.some((c) => c.on && (c.kind === 'gallery' || c.kind === 'link'))) tabs.push({ id: 'info', label: 'Information' });
   if (s.blocks.instr.on || s.blocks.install.on || s.custom.some((c) => c.on && c.kind === 'text')) {
     tabs.push({ id: 'steps', label: s.blocks.instr.on ? 'Instructions' : s.blocks.install.on ? 'Installation' : 'Steps' });
   }
@@ -178,11 +184,15 @@ function chunkSteps(steps: string[]): string[][] {
 
 const matRows = (rows: MatRow[]): PacketRow[] => rows.map((r) => ({ group: false, item: r.item, qty: `${r.qty}`, note: r.note }));
 
-/** Every page of one sector's packet: floorplans, material list, instructions, then custom blocks. */
+/** Every page of one sector's packet: floorplans and PDF blocks, material list, instructions, then the other custom blocks. */
 export function packetPages(s: Sector, owner: string): PacketPage[] {
   const pages: PacketPage[] = [];
 
   fieldPlans(s, owner).forEach((p) => {
+    const n = p.file?.pages ?? 1;
+    for (let i = 1; i <= n; i++) pages.push({ kind: 'plan', sheet: p.name, file: p.file, page: i, pages: n, notice: p.notice });
+  });
+  fieldPdfs(s, owner).forEach((p) => {
     const n = p.file?.pages ?? 1;
     for (let i = 1; i <= n; i++) pages.push({ kind: 'plan', sheet: p.name, file: p.file, page: i, pages: n, notice: p.notice });
   });
@@ -216,13 +226,7 @@ export function packetPages(s: Sector, owner: string): PacketPage[] {
   const allSteps = fieldSteps(s, owner);
   allSteps.filter((st) => st.checkable).forEach(stepPages);
 
-  s.custom.filter((c) => c.on && c.kind !== 'link').forEach((c) => {
-    if (c.kind === 'pdf') {
-      const notice = fileNotice(c.name, c.file, owner);
-      const n = notice ? 1 : c.file!.pages;
-      for (let i = 1; i <= n; i++) pages.push({ kind: 'plan', sheet: c.name, file: notice ? undefined : c.file, page: i, pages: n, notice });
-      return;
-    }
+  s.custom.filter((c) => c.on && c.kind !== 'link' && c.kind !== 'pdf').forEach((c) => {
     if (c.kind === 'text') { stepPages(allSteps.find((st) => st.block === c.id)!); return; }
     const ok = !customState(c)!.empty;
     const rows: PacketRow[] = !ok ? []

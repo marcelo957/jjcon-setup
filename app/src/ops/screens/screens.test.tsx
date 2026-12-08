@@ -224,6 +224,19 @@ describe('Sector page', () => {
     expect(screen.getByText('Download PDF')).toBeInTheDocument();
   });
 
+  it('puts PDF blocks right below the floorplans, in the order added, and leaves every other card where it was', async () => {
+    opsStore().saveSector('pod-jjc', (x) => {
+      x.custom = [
+        { id: 'cb-list', kind: 'checklist', name: 'Spare parts', on: true, rows: [] },
+        { id: 'cb-pdf1', kind: 'pdf', name: 'Rigging sheet', on: true },
+        { id: 'cb-pdf2', kind: 'pdf', name: 'Fire plan', on: true }
+      ];
+    });
+    await renderAs('admin', '/sectors/pod-jjc');
+    const order = [...document.querySelectorAll('[id^="block-"], #material, #steps, #install')].map((el) => el.id);
+    expect(order).toEqual(['block-plans', 'block-cb-pdf1', 'block-cb-pdf2', 'material', 'steps', 'block-cb-list']);
+  });
+
   it('shows the missing-PDF notice for a required plan with no file', async () => {
     await renderAs('admin', '/sectors/store?plan=D');
     expect(screen.getByText('No PDF uploaded · Power Drops & Extension Cords')).toBeInTheDocument();
