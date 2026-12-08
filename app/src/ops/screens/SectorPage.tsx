@@ -216,12 +216,14 @@ function SectorView({ sector, people }: { sector: Sector; people: ReturnType<typ
         {(fp.total > 0 || !s.noFloorplans || editing) && (
           <FloorplanCard {...props} plan={plan} setPlan={setPlan} startEdit={startEdit} canEdit={canEdit} />
         )}
+        {/* PDF blocks sit with the drawings, in the order they were added; every other block keeps its place. */}
+        {s.custom.filter((c) => c.on && c.kind === 'pdf').map((c) => <CustomCard key={c.id} {...props} c={c} toggleRow={toggleRow} />)}
         {s.blocks.link.on && <LinkCard {...props} />}
         {s.blocks.info.on && <InfoCard {...props} />}
         {(s.blocks.mainMat.on || s.blocks.netMat.on) && <MaterialCard {...props} toggleRow={toggleRow} />}
         {s.blocks.instr.on && <StepsCard {...props} block="instr" title="Instructions" toggleStep={toggleStep} />}
         {s.blocks.install.on && <StepsCard {...props} block="install" title="Installation" toggleStep={toggleStep} />}
-        {s.custom.filter((c) => c.on).map((c) => <CustomCard key={c.id} {...props} c={c} toggleRow={toggleRow} />)}
+        {s.custom.filter((c) => c.on && c.kind !== 'pdf').map((c) => <CustomCard key={c.id} {...props} c={c} toggleRow={toggleRow} />)}
       </div>
 
       {dialog === 'archive' && <ArchiveDialog sector={sector} by={me.id} onClose={() => setDialog(null)} onDone={() => navigate('/sectors?tab=archived')} />}

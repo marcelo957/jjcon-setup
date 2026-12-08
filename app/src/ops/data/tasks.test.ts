@@ -1,5 +1,5 @@
 import { OpsStore } from './store';
-import { addDays, dayDiff, sectorStatus, taskRows, toIsoDay } from './tasks';
+import { addDays, dayDiff, sectorItems, sectorStatus, taskRows, toIsoDay } from './tasks';
 
 const now = new Date('2026-10-12T15:00:00');
 const today = toIsoDay(now);
@@ -94,6 +94,20 @@ describe('task actions', () => {
 it('counts calendar days', () => {
   expect(dayDiff('2026-10-12', '2026-10-15')).toBe(3);
   expect(addDays('2026-10-30', 3)).toBe('2026-11-02');
+});
+
+describe('task order', () => {
+  it('lists PDF blocks right after the plans, like the sector page', () => {
+    const s = structuredClone(store().sector('pod-jjc')!);
+    s.custom = [
+      { id: 'cb-list', kind: 'checklist', name: 'Spare parts', on: true, rows: [] },
+      { id: 'cb-pdf', kind: 'pdf', name: 'Rigging sheet', on: true }
+    ];
+    expect(sectorItems(s).map((i) => i.item)).toEqual([
+      'Floorplan — General Layout', 'Floorplan — Tables, Chairs & Stanchions', 'Floorplan — Sign Banners',
+      'PDF document — Rigging sheet', 'Main material list', 'Instructions', 'Checklist — Spare parts'
+    ]);
+  });
 });
 
 describe('sector status', () => {

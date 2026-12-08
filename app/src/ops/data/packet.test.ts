@@ -74,3 +74,37 @@ describe('Packet pages', () => {
     expect(pages.flat()).toHaveLength(rows.length);
   });
 });
+
+describe('PDF blocks travel with the floorplans', () => {
+  const file = (name: string, pages = 1) => ({ id: `f-${name}`, name: `${name}.pdf`, size: 1, pages, uploadedAt: '2026-12-01T00:00:00.000Z' });
+  // Podium Jiu-Jitsu Con: plans G, A, C, a material list and instructions. Add a checklist, then two PDF blocks.
+  const withBlocks = () => {
+    const s = sector('pod-jjc');
+    s.custom = [
+      { id: 'cb-list', kind: 'checklist', name: 'Spare parts', on: true, rows: [{ id: 'r', item: 'Bolts', qty: 4, checked: false }] },
+      { id: 'cb-pdf1', kind: 'pdf', name: 'Rigging sheet', on: true, file: file('rigging', 2) },
+      { id: 'cb-pdf2', kind: 'pdf', name: 'Fire plan', on: true }
+    ];
+    return s;
+  };
+
+  it('prints PDF blocks right after the plans, in the order they were added, before the lists and steps', () => {
+    const sheets = packetPages(withBlocks(), 'D’Andre').map((p) => p.sheet);
+    const firstOf = (name: string) => sheets.indexOf(name);
+    const lastPlan = sheets.lastIndexOf('Sign Banners');
+    expect(sheets.slice(lastPlan + 1, lastPlan + 4)).toEqual(['Rigging sheet', 'Rigging sheet', 'Fire plan']);
+    expect(firstOf('Fire plan')).toBeLessThan(firstOf('Material list'));
+    expect(firstOf('Material list')).toBeLessThan(firstOf('Setup instructions'));
+    expect(firstOf('Setup instructions')).toBeLessThan(firstOf('Spare parts'));
+  });
+
+  it('shows PDF blocks on the phone’s Floorplan tab, not under Information', () => {
+    const s = withBlocks();
+    s.blocks.info.on = false; s.blocks.link.on = false;
+    expect(fieldTabs(s).map((t) => t.id)).toEqual(['floorplan', 'materials', 'steps']);
+    // A sector with no floorplans but a PDF block still gets the Floorplan tab for it.
+    Object.values(s.plans).forEach((p) => { p.required = false; });
+    s.noFloorplans = true;
+    expect(fieldTabs(s)[0].id).toBe('floorplan');
+  });
+});

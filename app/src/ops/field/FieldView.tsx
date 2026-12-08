@@ -6,7 +6,7 @@ import { Icon } from '../../ds/Icon';
 import { useMe } from '../access';
 import { BUILD, BUILD_ORDER, groupName, GROUPS } from '../data/meta';
 import {
-  fieldLists, fieldPlans, fieldProgress, fieldRefs, fieldSteps, fieldTabs, type FieldTab, type Notice
+  fieldLists, fieldPdfs, fieldPlans, fieldProgress, fieldRefs, fieldSteps, fieldTabs, type FieldTab, type Notice
 } from '../data/packet';
 import { activeSectors, personName, windowLabel } from '../data/selectors';
 import { opsStore, useOps } from '../data/store';
@@ -198,11 +198,13 @@ function FieldSector({ s, data }: { s: Sector; data: OpsData }) {
 
 function FloorplanTab({ s, owner, params, setParams }: { s: Sector; owner: string; params: URLSearchParams; setParams: ReturnType<typeof useSearchParams>[1] }) {
   const plans = fieldPlans(s, owner);
-  if (!plans.length) return <FieldNotice n={{ title: 'No floorplan for this sector', text: 'Work from the instructions tab.', icon: 'ban' }} />;
+  const pdfs = fieldPdfs(s, owner);
+  if (!plans.length && !pdfs.length) return <FieldNotice n={{ title: 'No floorplan for this sector', text: 'Work from the instructions tab.', icon: 'ban' }} />;
   const pick = plans.find((p) => p.key === params.get('plan')) ?? plans[0];
+  const heading = { fontFamily: "'Roboto Condensed', sans-serif", fontSize: 16, letterSpacing: '.04em', margin: '0 2px 8px' } as const;
   return (
     <>
-      {plans.length > 1 && (
+      {pick && plans.length > 1 && (
         <div role="tablist" aria-label="Floorplans" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 10 }}>
           {plans.map((p) => (
             <button key={p.key} type="button" role="tab" aria-selected={p.key === pick.key} className="field-pill"
@@ -212,8 +214,19 @@ function FloorplanTab({ s, owner, params, setParams }: { s: Sector; owner: strin
           ))}
         </div>
       )}
-      <div style={{ fontFamily: "'Roboto Condensed', sans-serif", fontSize: 16, letterSpacing: '.04em', margin: '0 2px 8px' }}>{pick.name}</div>
-      {pick.file ? <PhonePdf file={pick.file} onRotate={(r) => opsStore().setFileRotation(s.id, `plan:${pick.key}`, r)} /> : <FieldNotice n={pick.notice!} warn />}
+      {pick && (
+        <>
+          <div style={heading}>{pick.name}</div>
+          {pick.file ? <PhonePdf file={pick.file} onRotate={(r) => opsStore().setFileRotation(s.id, `plan:${pick.key}`, r)} /> : <FieldNotice n={pick.notice!} warn />}
+        </>
+      )}
+      {/* PDF blocks travel with the drawings, in the order they were added. */}
+      {pdfs.map((d, i) => (
+        <div key={d.key} style={{ marginTop: pick || i ? 18 : 0 }}>
+          <div style={heading}>{d.name}</div>
+          {d.file ? <PhonePdf file={d.file} onRotate={(r) => opsStore().setFileRotation(s.id, d.key, r)} /> : <FieldNotice n={d.notice!} warn />}
+        </div>
+      ))}
     </>
   );
 }

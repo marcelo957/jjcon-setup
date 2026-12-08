@@ -73,6 +73,13 @@ export function sectorItems(s: Sector) {
     const p = s.plans[k.key];
     if (p.required) out.push({ slot: k.key, item: `Floorplan — ${k.name}`, type: 'floorplan', kind: 'upload', ready: !!p.file, file: p.file ?? null, owner: s.ownerId, hash: '', planKey: k.key, offset: DUE_OFFSET[k.key] });
   });
+  const customItem = (c: Sector['custom'][number]): Item => {
+    const base = { slot: c.id, item: `${customKind(c.kind).label} — ${c.name}`, type: 'other' as const, owner: s.ownerId, hash: `#block-${c.id}`, offset: CUSTOM_DUE_OFFSET };
+    const state = customState(c);
+    return state ? { ...base, kind: 'content', ready: !state.empty, state } : { ...base, kind: 'upload', ready: !!c.file, file: c.file ?? null };
+  };
+  // PDF blocks come right after the plans, as on the sector page.
+  s.custom.filter((c) => c.on && c.kind === 'pdf').forEach((c) => out.push(customItem(c)));
   const b = s.blocks;
   const written = (slot: ContentKey, item: string, type: TaskType, owner: string, hash: string) => {
     if (!b[slot].on) return;
@@ -85,11 +92,7 @@ export function sectorItems(s: Sector) {
   written('instr', 'Instructions', 'instructions', s.leadId, '#steps');
   written('install', 'Installation', 'other', s.leadId, '#install');
   written('link', 'External link', 'other', s.ownerId, '#block-link');
-  s.custom.filter((c) => c.on).forEach((c) => {
-    const base = { slot: c.id, item: `${customKind(c.kind).label} — ${c.name}`, type: 'other' as const, owner: s.ownerId, hash: `#block-${c.id}`, offset: CUSTOM_DUE_OFFSET };
-    const state = customState(c);
-    out.push(state ? { ...base, kind: 'content', ready: !state.empty, state } : { ...base, kind: 'upload', ready: !!c.file, file: c.file ?? null });
-  });
+  s.custom.filter((c) => c.on && c.kind !== 'pdf').forEach((c) => out.push(customItem(c)));
   return out;
 }
 
