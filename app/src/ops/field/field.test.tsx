@@ -102,7 +102,8 @@ describe('Field view', () => {
     expect(within(head).getByText('1 / 1')).toBeInTheDocument();
     await user.click(head);
     expect(screen.queryByRole('checkbox', { name: new RegExp(`^${row.item}, quantity`) })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Ungrouped/ })).toHaveAttribute('aria-expanded', 'true');
+    const own = opsStore().sector('rooms')!.blocks.mainMat.rows.find((r) => !r.group)!;
+    expect(screen.getByRole('checkbox', { name: new RegExp(`^${own.item}, quantity`) }).compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('says so when instructions are empty, instead of showing a status', async () => {

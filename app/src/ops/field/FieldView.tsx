@@ -269,8 +269,9 @@ function MaterialsTab({ s, owner, canCheck, personId }: { s: Sector; owner: stri
         <div key={l.block} style={{ marginBottom: 14 }}>
           <div className="overline" style={{ padding: '0 2px 8px' }}>{l.name}</div>
           {l.rows ? (l.sections ? l.sections.map((sec) => {
-            // A group collapses for the person on this phone only.
-            const key = `${s.id}:${l.block}:${sec.id ?? 'ungrouped'}`;
+            // The list's own lines come first; each group below collapses for the person on this phone only.
+            if (!sec.id) return sec.rows.length ? <div key="list" style={{ marginBottom: 10 }}>{lines(l.block, sec.rows)}</div> : null;
+            const key = `${s.id}:${l.block}:${sec.id}`;
             const closed = isCollapsed(key);
             const done = sec.rows.filter((r) => r.checked).length;
             return (
