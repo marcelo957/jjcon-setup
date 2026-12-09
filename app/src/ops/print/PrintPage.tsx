@@ -247,7 +247,9 @@ function Sheet({ s, data, page, n, total, onReady }: { s: Sector; data: OpsData;
                   </thead>
                   <tbody>
                     {page.rows.map((r, i) => r.group ? (
-                      <tr key={i}><td colSpan={page.qty ? 4 : 2} style={{ fontFamily: "'Roboto Condensed', sans-serif", fontSize: 15, fontWeight: 700, borderBottom: `1.5px solid ${ink}`, padding: '12px 8px 4px' }}>{r.item}</td></tr>
+                      <tr key={i}><td colSpan={page.qty ? 4 : 2} style={r.sub
+                        ? { fontFamily: "'Roboto Condensed', sans-serif", fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', borderBottom: `1px solid ${ink}`, padding: '10px 8px 3px 16px' }
+                        : { fontFamily: "'Roboto Condensed', sans-serif", fontSize: 15, fontWeight: 700, borderBottom: `1.5px solid ${ink}`, padding: '12px 8px 4px' }}>{r.item}</td></tr>
                     ) : (
                       <tr key={i}>
                         <td style={td}><span style={{ display: 'block', width: 17, height: 17, border: `1.5px solid ${ink}` }} /></td>

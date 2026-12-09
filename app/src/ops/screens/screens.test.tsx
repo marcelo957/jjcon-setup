@@ -237,6 +237,46 @@ describe('Sector page', () => {
     expect(order).toEqual(['block-plans', 'block-cb-pdf1', 'block-cb-pdf2', 'material', 'steps', 'block-cb-list']);
   });
 
+  it('shows material list groups with their own counts, collapsible for the person viewing', async () => {
+    opsStore().saveSector('customer', (x) => {
+      x.blocks.mainMat.groups = [{ id: 'g-desk', name: 'Service desk' }];
+      x.blocks.mainMat.rows[0].group = 'g-desk';
+    });
+    const user = await renderAs('admin', '/sectors/customer');
+    const head = screen.getByRole('button', { name: /Service desk/ });
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    expect(within(head).getByText(/\/ 1 checked/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ungrouped/ })).toBeInTheDocument();
+    const first = opsStore().sector('customer')!.blocks.mainMat.rows[0].item;
+    expect(screen.getByRole('checkbox', { name: `Confirm ${first}` })).toBeInTheDocument();
+    await user.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('checkbox', { name: `Confirm ${first}` })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('jjcon.collapsed.p-marcelo')!)).toEqual(['customer:mainMat:g-desk']);
+  });
+
+  it('adds a group in edit mode, moves a line into it, and removes it without losing the line', async () => {
+    const user = await renderAs('admin', '/sectors/goodie-booth?edit=1');
+    const before = opsStore().sector('goodie-booth')!.blocks.mainMat.rows.map((r) => r.id);
+    await user.click(screen.getAllByRole('button', { name: 'Add group' })[0]);
+    await user.type(screen.getByRole('textbox', { name: 'Group 1 name' }), 'Bag table');
+    const firstItem = opsStore().sector('goodie-booth')!.blocks.mainMat.rows[0].item;
+    await user.selectOptions(screen.getByRole('combobox', { name: `Group for ${firstItem}` }), 'Bag table');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    let m = opsStore().sector('goodie-booth')!.blocks.mainMat;
+    expect(m.groups).toEqual([{ id: expect.any(String), name: 'Bag table' }]);
+    expect(m.rows.find((r) => r.item === firstItem)!.group).toBe(m.groups![0].id);
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Remove group Bag table' }));
+    expect(screen.getByRole('combobox', { name: 'Where its items go' })).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Remove group' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    m = opsStore().sector('goodie-booth')!.blocks.mainMat;
+    expect(m.groups).toBeUndefined();
+    expect(m.rows.map((r) => r.id).sort()).toEqual([...before].sort());
+  });
+
   it('shows the missing-PDF notice for a required plan with no file', async () => {
     await renderAs('admin', '/sectors/store?plan=D');
     expect(screen.getByText('No PDF uploaded · Power Drops & Extension Cords')).toBeInTheDocument();

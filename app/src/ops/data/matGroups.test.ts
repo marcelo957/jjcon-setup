@@ -1,0 +1,53 @@
+import { blockState } from './content';
+import { addGroup, editSection, matSections, moveGroup, moveRow, removeGroup, renameGroup } from './matGroups';
+import type { Blocks, MatBlock } from './types';
+
+const row = (id: string, group?: string) => ({ id, item: `Item ${id}`, qty: 1, checked: false, ...(group ? { group } : {}) });
+const list = (): MatBlock => ({ on: true, rows: [row('a'), row('b'), row('c')] });
+const ids = (b: MatBlock) => matSections(b).map((s) => [s.name, s.rows.map((r) => r.id).join('')]);
+
+describe('Material list groups', () => {
+  it('leaves a list without groups exactly as a flat list', () => {
+    const b = list();
+    expect(matSections(b)).toEqual([{ id: null, name: '', rows: b.rows }]);
+    editSection(b, null, (rows) => { rows.push(row('d')); });
+    expect(b.rows.map((r) => r.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(b.groups).toBeUndefined();
+    expect(b.rows.every((r) => !('group' in r))).toBe(true);
+  });
+
+  it('adds, fills, renames and reorders groups; lines in no group come last', () => {
+    const b = list();
+    addGroup(b, { id: 'g1', name: 'Mat Area' });
+    addGroup(b, { id: 'g2', name: 'Scoring Table' });
+    expect(ids(b)).toEqual([['Mat Area', ''], ['Scoring Table', ''], ['Ungrouped', 'abc']]);
+    moveRow(b, 'b', 'g2');
+    editSection(b, 'g1', (rows) => { rows.push(row('d')); });
+    expect(ids(b)).toEqual([['Mat Area', 'd'], ['Scoring Table', 'b'], ['Ungrouped', 'ac']]);
+    renameGroup(b, 'g2', 'Scoring');
+    moveGroup(b, 'g2', -1);
+    expect(ids(b)).toEqual([['Scoring', 'b'], ['Mat Area', 'd'], ['Ungrouped', 'ac']]);
+    expect(b.rows.map((r) => r.id)).toEqual(['b', 'd', 'a', 'c']);
+  });
+
+  it('never deletes lines with a group: they move to another group or out to the ungrouped lines', () => {
+    const b = list();
+    addGroup(b, { id: 'g1', name: 'Mat Area' });
+    addGroup(b, { id: 'g2', name: 'Warm-up' });
+    moveRow(b, 'a', 'g1'); moveRow(b, 'b', 'g1');
+    removeGroup(b, 'g1', 'g2');
+    expect(ids(b)).toEqual([['Warm-up', 'ab'], ['Ungrouped', 'c']]);
+    removeGroup(b, 'g2', null);
+    expect(b.groups).toBeUndefined();
+    expect(ids(b)).toEqual([['', 'abc']]);
+  });
+
+  it('counts lines, not groups, toward the block having content', () => {
+    const blocks = { mainMat: { on: true, rows: [], groups: [{ id: 'g1', name: 'Empty group' }] } } as unknown as Blocks;
+    expect(blockState(blocks, 'mainMat').empty).toBe(true);
+    editSection(blocks.mainMat, 'g1', (rows) => { rows.push(row('a')); });
+    expect(blockState(blocks, 'mainMat')).toMatchObject({ empty: false, count: 1 });
+    editSection(blocks.mainMat, 'g1', (rows) => { rows.splice(0, 1); });
+    expect(blockState(blocks, 'mainMat').empty).toBe(true);
+  });
+});

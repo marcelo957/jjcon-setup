@@ -11,8 +11,9 @@ import {
 import { activeSectors, personName, windowLabel } from '../data/selectors';
 import { opsStore, useOps } from '../data/store';
 import { dayDiff, sectorStatus, toIsoDay } from '../data/tasks';
-import type { OpsData, Sector } from '../data/types';
+import type { MatRow, OpsData, Sector } from '../data/types';
 import { BuildTag, PageHead } from '../ui/bits';
+import { useCollapsed } from '../ui/collapse';
 import { PhonePdf } from '../ui/PdfViewer';
 
 /** Where load-in stands today, for the phone's header. */
@@ -188,7 +189,7 @@ function FieldSector({ s, data }: { s: Sector; data: OpsData }) {
       <div className="field-pad" role={tab ? 'tabpanel' : undefined}>
         {!tab && <FieldNotice n={{ title: 'Nothing to build from yet', text: `This sector has no floorplan, list or steps. Contact ${owner}.`, icon: 'circle-info' }} />}
         {tab === 'floorplan' && <FloorplanTab s={s} owner={owner} params={params} setParams={setParams} />}
-        {tab === 'materials' && <MaterialsTab s={s} owner={owner} canCheck={me.canCheckOff(s)} />}
+        {tab === 'materials' && <MaterialsTab s={s} owner={owner} canCheck={me.canCheckOff(s)} personId={me.id} />}
         {tab === 'info' && <InfoTab s={s} owner={owner} />}
         {tab === 'steps' && <StepsTab s={s} owner={owner} canCheck={me.canCheckOff(s)} />}
       </div>
@@ -231,8 +232,24 @@ function FloorplanTab({ s, owner, params, setParams }: { s: Sector; owner: strin
   );
 }
 
-function MaterialsTab({ s, owner, canCheck }: { s: Sector; owner: string; canCheck: boolean }) {
+function MaterialsTab({ s, owner, canCheck, personId }: { s: Sector; owner: string; canCheck: boolean; personId: string }) {
   const lists = fieldLists(s, owner);
+  const { isCollapsed, toggle } = useCollapsed(personId);
+  const lines = (block: string, rows: MatRow[]) => (
+    <div className="field-card" style={{ padding: 0, overflow: 'hidden' }}>
+      {rows.map((r) => (
+        <button key={r.id} type="button" role="checkbox" aria-checked={r.checked} disabled={!canCheck} className="field-row"
+          aria-label={`${r.item}, quantity ${r.qty}`} onClick={() => opsStore().toggleRow(s.id, block, r.id)}>
+          <span className={`field-box${r.checked ? ' field-box--on' : ''}`}><Icon fa="check" size={14} /></span>
+          <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+            <span style={{ display: 'block', fontSize: 16, lineHeight: '22px' }}>{r.item}</span>
+            {r.note && <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>{r.note}</span>}
+          </span>
+          <span className="mono" style={{ fontSize: 18, minWidth: 34, textAlign: 'right' }}>{r.qty}</span>
+        </button>
+      ))}
+    </div>
+  );
   const rows = lists.flatMap((l) => l.rows ?? []);
   const done = rows.filter((r) => r.checked).length;
   return (
@@ -251,21 +268,23 @@ function MaterialsTab({ s, owner, canCheck }: { s: Sector; owner: string; canChe
       {lists.map((l) => (
         <div key={l.block} style={{ marginBottom: 14 }}>
           <div className="overline" style={{ padding: '0 2px 8px' }}>{l.name}</div>
-          {l.rows ? (
-            <div className="field-card" style={{ padding: 0, overflow: 'hidden' }}>
-              {l.rows.map((r) => (
-                <button key={r.id} type="button" role="checkbox" aria-checked={r.checked} disabled={!canCheck} className="field-row"
-                  aria-label={`${r.item}, quantity ${r.qty}`} onClick={() => opsStore().toggleRow(s.id, l.block, r.id)}>
-                  <span className={`field-box${r.checked ? ' field-box--on' : ''}`}><Icon fa="check" size={14} /></span>
-                  <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                    <span style={{ display: 'block', fontSize: 16, lineHeight: '22px' }}>{r.item}</span>
-                    {r.note && <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>{r.note}</span>}
-                  </span>
-                  <span className="mono" style={{ fontSize: 18, minWidth: 34, textAlign: 'right' }}>{r.qty}</span>
+          {l.rows ? (l.sections ? l.sections.map((sec) => {
+            // A group collapses for the person on this phone only.
+            const key = `${s.id}:${l.block}:${sec.id ?? 'ungrouped'}`;
+            const closed = isCollapsed(key);
+            const done = sec.rows.filter((r) => r.checked).length;
+            return (
+              <div key={key} style={{ marginBottom: 10 }}>
+                <button type="button" aria-expanded={!closed} onClick={() => toggle(key)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, padding: '6px 4px', border: 0, background: 'transparent', cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)' }}>
+                  <Icon fa={closed ? 'angle-right' : 'angle-down'} size={14} style={{ color: 'var(--icon-tertiary)' }} />
+                  <span style={{ flex: 1, minWidth: 0, fontFamily: "'Roboto Condensed', sans-serif", fontSize: 17 }}>{sec.name.trim() || 'Untitled group'}</span>
+                  <span className="mono muted" style={{ fontSize: 14 }}>{sec.rows.length ? `${done} / ${sec.rows.length}` : 'Empty'}</span>
                 </button>
-              ))}
-            </div>
-          ) : <FieldNotice n={l.notice!} warn />}
+                {!closed && sec.rows.length > 0 && lines(l.block, sec.rows)}
+              </div>
+            );
+          }) : lines(l.block, l.rows)) : <FieldNotice n={l.notice!} warn />}
           {l.foot && <div className="muted" style={{ fontSize: 13, padding: '6px 2px 0' }}>{l.foot}</div>}
         </div>
       ))}

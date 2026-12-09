@@ -4,12 +4,14 @@ import { Icon } from '../../ds/Icon';
 import { slotState } from '../data/content';
 import { customKind } from '../data/meta';
 import { dateLabel, dayLabel, materialGroups, plansOf, sizeLabel } from '../data/selectors';
-import type { CustomBlock, FileRef, MatRow, PlanKey, Sector, Step } from '../data/types';
+import { addGroup, editSection, isGrouped, matSections, moveGroup, moveRow, removeGroup, renameGroup, type MatSection } from '../data/matGroups';
+import type { CustomBlock, FileRef, MatBlock, MatGroup, MatRow, PlanKey, Sector, Step } from '../data/types';
 import { opsStore } from '../data/store';
 import { plural } from '../data/tasks';
 import { discardPdf, storePdf, type FileWhere } from '../files/fileStore';
 import { countPages } from '../files/pdf';
 import { Modal, UploadChip } from '../ui/bits';
+import { useCollapsed } from '../ui/collapse';
 import { PdfThumb, PdfViewer, type PdfView } from '../ui/PdfViewer';
 
 export interface CardProps {
@@ -283,6 +285,7 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
   const groups = materialGroups(s);
   const rows = groups.flatMap((g) => g.rows);
   const done = rows.filter((r) => r.checked).length;
+  const { isCollapsed, toggle } = useCollapsed(meId);
   return (
     <Card id="material">
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
@@ -304,10 +307,19 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
             <div className="overline" style={{ paddingBottom: 4, borderBottom: '2px solid var(--border-divider)' }}>{g.name}</div>
             <BlockStatus s={s} slot={g.key} info={info} pn={pn} meId={meId} editing={editing} />
             {editing && !locked
-              ? <RowsEditor rows={g.rows} onChange={(fn) => change((d) => { fn(d.blocks[g.key].rows); })} />
+              ? <GroupedRowsEditor block={s.blocks[g.key]} change={(fn) => change((d) => { fn(d.blocks[g.key]); })} />
               : <>
                   {editing && locked && <Locked />}
-                  {g.rows.length ? <MatTable rows={g.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} />
+                  {isGrouped(s.blocks[g.key])
+                    ? matSections(s.blocks[g.key]).map((sec) => {
+                        const key = `${s.id}:${g.key}:${sec.id ?? 'ungrouped'}`;
+                        return (
+                          <GroupSection key={key} sec={sec} collapsed={isCollapsed(key)} toggle={() => toggle(key)}>
+                            <MatTable rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} />
+                          </GroupSection>
+                        );
+                      })
+                    : g.rows.length ? <MatTable rows={g.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} />
                     : <div className="muted" style={{ fontSize: 13, padding: '8px 6px' }}>{emptyText('material list', ownerName)}</div>}
                 </>}
           </div>
@@ -315,6 +327,76 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
       })}
       <div className="muted" style={{ fontSize: 12 }}>Check items off here or on the phone. Both views share one list.</div>
     </Card>
+  );
+}
+
+/** A group's heading, with its own count of lines checked; it collapses for the person viewing only. */
+function GroupSection({ sec, collapsed, toggle, children }: { sec: MatSection; collapsed: boolean; toggle: () => void; children: ReactNode }) {
+  const done = sec.rows.filter((r) => r.checked).length;
+  const name = sec.name.trim() || 'Untitled group';
+  return (
+    <div style={{ marginTop: 8 }}>
+      <button type="button" aria-expanded={!collapsed} onClick={toggle}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 6px', border: 0, borderBottom: '1px solid var(--border-divider)', background: 'var(--color-neutral-surface-50)', cursor: 'pointer', textAlign: 'left', fontFamily: "'Roboto Condensed', sans-serif", fontSize: 15, color: 'var(--text-primary)' }}>
+        <Icon fa={collapsed ? 'angle-right' : 'angle-down'} size={12} style={{ color: 'var(--icon-tertiary)' }} />
+        <span style={{ flex: 1, minWidth: 0 }}>{name}</span>
+        <span className="mono muted" style={{ fontSize: 13 }}>{sec.rows.length ? `${done} / ${sec.rows.length} checked` : 'No items yet'}</span>
+      </button>
+      {!collapsed && sec.rows.length > 0 && children}
+    </div>
+  );
+}
+
+/**
+ * The material list in edit mode. Without groups, it's the flat list it always was, plus "Add group".
+ * With groups, each group has its name, order and remove controls and its own lines; lines can move
+ * between groups, and lines in no group sit last under "Ungrouped".
+ */
+function GroupedRowsEditor({ block, change }: { block: MatBlock; change: (fn: (b: MatBlock) => void) => void }) {
+  const [removing, setRemoving] = useState<{ id: string; to: string } | null>(null);
+  const groups = block.groups ?? [];
+  const sections = matSections(block);
+  const loose = sections.find((x) => x.id === null && groups.length);
+  const move = (rowId: string, to: string | null) => change((b) => moveRow(b, rowId, to));
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {!groups.length && <RowsEditor rows={block.rows} onChange={(fn) => change((b) => editSection(b, null, fn))} />}
+      {groups.map((grp, i) => {
+        const sec = sections.find((x) => x.id === grp.id)!;
+        const others = groups.filter((x) => x.id !== grp.id);
+        return (
+          <div key={grp.id} style={{ border: '1px solid var(--border-subtle)', borderLeft: '4px solid var(--brand-primary)', borderRadius: 6, padding: '8px 10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <input className="input input--sm" style={{ flex: '1 1 220px', fontWeight: 600 }} aria-label={`Group ${i + 1} name`} placeholder="Group name, e.g. Scoring Table"
+                value={grp.name} onChange={(e) => change((b) => renameGroup(b, grp.id, e.target.value))} />
+              <button type="button" className="icon-btn" disabled={i === 0} onClick={() => change((b) => moveGroup(b, grp.id, -1))} aria-label={`Move group ${grp.name || i + 1} up`} title="Move group up"><Icon fa="arrow-up" size={14} /></button>
+              <button type="button" className="icon-btn" disabled={i === groups.length - 1} onClick={() => change((b) => moveGroup(b, grp.id, 1))} aria-label={`Move group ${grp.name || i + 1} down`} title="Move group down"><Icon fa="arrow-down" size={14} /></button>
+              <button type="button" className="icon-btn icon-btn--danger" aria-label={`Remove group ${grp.name || i + 1}`} title="Remove group"
+                onClick={() => (sec.rows.length ? setRemoving({ id: grp.id, to: others[0]?.id ?? '' }) : change((b) => removeGroup(b, grp.id, null)))}><Icon fa="trash" size={14} /></button>
+            </div>
+            {removing?.id === grp.id && (
+              <div role="group" aria-label="Remove group" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '8px 0', padding: '8px 10px', borderRadius: 6, background: 'var(--color-neutral-surface-100)', fontSize: 13 }}>
+                <span>Remove “{grp.name.trim() || 'Untitled group'}”. Its {plural(sec.rows.length, 'item')}:</span>
+                <select className="input input--sm" style={{ flex: '0 1 240px' }} aria-label="Where its items go" value={removing.to} onChange={(e) => setRemoving({ id: grp.id, to: e.target.value })}>
+                  {others.map((o) => <option key={o.id} value={o.id}>Move to {o.name.trim() || 'Untitled group'}</option>)}
+                  <option value="">Move out to the ungrouped list</option>
+                </select>
+                <Button size="small" variant="neutral" outlined onClick={() => { change((b) => removeGroup(b, grp.id, removing.to || null)); setRemoving(null); }}>Remove group</Button>
+                <Button size="small" variant="neutral" ghost onClick={() => setRemoving(null)}>Cancel</Button>
+              </div>
+            )}
+            <RowsEditor rows={sec.rows} onChange={(fn) => change((b) => editSection(b, grp.id, fn))} groups={groups} current={grp.id} onMove={move} />
+          </div>
+        );
+      })}
+      {loose && (
+        <div style={{ border: '1px dashed var(--border-divider)', borderRadius: 6, padding: '8px 10px' }}>
+          <div className="overline overline--secondary">Ungrouped</div>
+          <RowsEditor rows={loose.rows} onChange={(fn) => change((b) => editSection(b, null, fn))} groups={groups} current={null} onMove={move} />
+        </div>
+      )}
+      <div><Button size="small" variant="neutral" outlined icon="layer-group" onClick={() => change((b) => addGroup(b, { id: newId('mg'), name: '' }))}>Add group</Button></div>
+    </div>
   );
 }
 
@@ -340,7 +422,11 @@ function MatTable({ rows, canCheck, toggle }: { rows: MatRow[]; canCheck: boolea
   );
 }
 
-function RowsEditor({ rows, onChange, itemLabel = 'Item' }: { rows: MatRow[]; onChange: (fn: (rows: MatRow[]) => void) => void; itemLabel?: string }) {
+function RowsEditor({ rows, onChange, itemLabel = 'Item', groups, current, onMove }: {
+  rows: MatRow[]; onChange: (fn: (rows: MatRow[]) => void) => void; itemLabel?: string;
+  /** With groups: a "move to group" choice on each line. */
+  groups?: MatGroup[]; current?: string | null; onMove?: (rowId: string, to: string | null) => void;
+}) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 0' }}>
       {rows.map((r, i) => (
@@ -351,6 +437,13 @@ function RowsEditor({ rows, onChange, itemLabel = 'Item' }: { rows: MatRow[]; on
             onChange={(e) => onChange((l) => { l[i].qty = Math.max(0, Number(e.target.value) || 0); })} />
           <input className="input input--sm" style={{ flex: '2 1 200px' }} aria-label={`Note ${i + 1}`} value={r.note ?? ''} placeholder="Note (optional)"
             onChange={(e) => onChange((l) => { l[i].note = e.target.value || undefined; })} />
+          {groups && onMove && (
+            <select className="input input--sm" style={{ flex: '0 1 170px' }} aria-label={`Group for ${r.item || `row ${i + 1}`}`} value={current ?? ''}
+              onChange={(e) => onMove(r.id, e.target.value || null)}>
+              {groups.map((g) => <option key={g.id} value={g.id}>{g.name.trim() || 'Untitled group'}</option>)}
+              <option value="">No group</option>
+            </select>
+          )}
           <button type="button" className="icon-btn icon-btn--danger" aria-label={`Remove ${r.item || `row ${i + 1}`}`} onClick={() => onChange((l) => { l.splice(i, 1); })}><Icon fa="trash" size={14} /></button>
         </div>
       ))}

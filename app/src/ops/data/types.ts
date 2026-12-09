@@ -47,7 +47,14 @@ export interface PlanSlot {
   prevUploadedAt?: string;
 }
 
-export interface MatRow { id: string; item: string; qty: number; note?: string; checked: boolean }
+export interface MatRow {
+  id: string; item: string; qty: number; note?: string; checked: boolean;
+  /** The material-list group it sits under (a MatGroup id). None: the ungrouped lines, shown last. */
+  group?: string;
+}
+
+/** A named section of a material list, e.g. "Scoring Table". Optional: a list without groups is flat. */
+export interface MatGroup { id: string; name: string }
 export interface Step { id: string; text: string; done: boolean }
 export interface InfoRow { id: string; label: string; value: string }
 
@@ -67,7 +74,7 @@ export interface ContentMeta {
 }
 
 interface BlockBase extends ContentMeta { on: boolean }
-export interface MatBlock extends BlockBase { rows: MatRow[] }
+export interface MatBlock extends BlockBase { rows: MatRow[]; groups?: MatGroup[] }
 export interface StepBlock extends BlockBase { steps: Step[] }
 export interface InfoBlock extends BlockBase { rows: InfoRow[] }
 export interface LinkBlock extends BlockBase { label: string; url: string }

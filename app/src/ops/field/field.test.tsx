@@ -88,6 +88,23 @@ describe('Field view', () => {
     expect(screen.getByText('No PDF uploaded · Room map')).toBeInTheDocument();
   });
 
+  it('shows material groups on the phone, collapsible, with ticking working inside them', async () => {
+    opsStore().saveSector('rooms', (x) => {
+      x.blocks.mainMat.groups = [{ id: 'g-a', name: 'Room 201' }];
+      x.blocks.mainMat.rows.forEach((r) => { r.checked = false; });
+      x.blocks.mainMat.rows[0].group = 'g-a';
+    });
+    const row = opsStore().sector('rooms')!.blocks.mainMat.rows[0];
+    const user = await renderAs('crew', '/field/rooms?tab=materials');
+    const head = await screen.findByRole('button', { name: /Room 201/ });
+    expect(within(head).getByText('0 / 1')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: new RegExp(`^${row.item}, quantity`) }));
+    expect(within(head).getByText('1 / 1')).toBeInTheDocument();
+    await user.click(head);
+    expect(screen.queryByRole('checkbox', { name: new RegExp(`^${row.item}, quantity`) })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ungrouped/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('says so when instructions are empty, instead of showing a status', async () => {
     opsStore().unlockFinal('customer', 'instr', 'p-marcelo');
     opsStore().saveSector('customer', (x) => { x.blocks.instr.steps = []; });
