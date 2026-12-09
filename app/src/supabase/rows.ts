@@ -9,7 +9,7 @@ import type {
  */
 
 export type Row = Record<string, string | number | boolean | null>;
-export const TABLES = ['people', 'sectors', 'content_blocks', 'material_items', 'steps', 'info_rows', 'photo_entries', 'tasks'] as const;
+export const TABLES = ['people', 'sectors', 'content_blocks', 'material_groups', 'material_items', 'steps', 'info_rows', 'photo_entries', 'tasks'] as const;
 export type Table = typeof TABLES[number];
 export type Tables = Record<Table, Row[]>;
 
@@ -40,7 +40,7 @@ function metaCols(m: ContentMeta): Row {
 }
 
 export function toRows(d: OpsData): Tables {
-  const t: Tables = { people: [], sectors: [], content_blocks: [], material_items: [], steps: [], info_rows: [], photo_entries: [], tasks: [] };
+  const t: Tables = { people: [], sectors: [], content_blocks: [], material_groups: [], material_items: [], steps: [], info_rows: [], photo_entries: [], tasks: [] };
 
   d.people.forEach((p) => t.people.push({
     id: p.id, name: p.name, job_title: p.role ?? '', email: n(p.email), active: p.active,
@@ -48,7 +48,7 @@ export function toRows(d: OpsData): Tables {
   }));
 
   const items = (block: string, rows: MatRow[]) => rows.forEach((r, i) =>
-    t.material_items.push({ id: r.id, block_id: block, position: i, item: r.item ?? '', quantity: r.qty, note: n(r.note), arrived: r.checked }));
+    t.material_items.push({ id: r.id, block_id: block, position: i, item: r.item ?? '', quantity: r.qty, note: n(r.note), arrived: r.checked, group_id: n(r.group) }));
   const steps = (block: string, list: Step[]) => list.forEach((st, i) =>
     t.steps.push({ id: st.id, block_id: block, position: i, text: st.text ?? '', finished: st.done }));
 
@@ -74,7 +74,10 @@ export function toRows(d: OpsData): Tables {
       const b = s.blocks[k];
       const id = blockId(s.id, k);
       block(k, BUILT_IN[k], { on: b.on, pos: 10 + i, meta: b, ...(k === 'link' ? { label: s.blocks.link.label, url: s.blocks.link.url } : {}) });
-      if (k === 'mainMat' || k === 'netMat') items(id, s.blocks[k].rows);
+      if (k === 'mainMat' || k === 'netMat') {
+        (s.blocks[k].groups ?? []).forEach((g, i) => t.material_groups.push({ id: g.id, block_id: id, position: i, name: g.name }));
+        items(id, s.blocks[k].rows);
+      }
       if (k === 'instr' || k === 'install') steps(id, s.blocks[k].steps);
       if (k === 'info') s.blocks.info.rows.forEach((r, i) => t.info_rows.push({ id: r.id, block_id: id, position: i, label: r.label ?? '', value: r.value ?? '' }));
     });
@@ -136,7 +139,16 @@ export function fromRows(t: Tables): OpsData {
   t.content_blocks.forEach((b) => { const k = b.sector_id as string; if (!blocksBySector.has(k)) blocksBySector.set(k, []); blocksBySector.get(k)!.push(b); });
   const taskByBlock = new Map(t.tasks.map((r) => [r.block_id as string, r]));
 
-  const mat = (r: Row): MatRow => ({ id: r.id as string, item: r.item as string, qty: Number(r.quantity), ...(str(r.note) ? { note: r.note as string } : {}), checked: !!r.arrived });
+  const mat = (r: Row): MatRow => ({
+    id: r.id as string, item: r.item as string, qty: Number(r.quantity), ...(str(r.note) ? { note: r.note as string } : {}), checked: !!r.arrived,
+    ...(str(r.group_id) ? { group: r.group_id as string } : {})
+  });
+  const groupsOf = group(t.material_groups ?? []);
+  /** A material list with its groups, if it has any; a list without groups stays flat. */
+  const matList = (block: string) => {
+    const gs = groupsOf(block).map((g) => ({ id: g.id as string, name: g.name as string }));
+    return { rows: itemsOf(block).map(mat), ...(gs.length ? { groups: gs } : {}) };
+  };
   const step = (r: Row): Step => ({ id: r.id as string, text: r.text as string, done: !!r.finished });
   const info = (r: Row): InfoRow => ({ id: r.id as string, label: r.label as string, value: r.value as string });
   const shot = (r: Row): Shot => ({ id: r.id as string, title: r.title as string, caption: r.caption as string });
@@ -176,8 +188,8 @@ export function fromRows(t: Tables): OpsData {
       location: str(r.location) ?? '', day: String(r.build_day).slice(0, 10), from: String(r.window_from).slice(0, 5), to: String(r.window_to).slice(0, 5),
       plans,
       blocks: {
-        mainMat: { on: on('mainMat'), ...bm('mainMat'), rows: itemsOf(bid('mainMat')).map(mat) },
-        netMat: { on: on('netMat'), ...bm('netMat'), rows: itemsOf(bid('netMat')).map(mat) },
+        mainMat: { on: on('mainMat'), ...bm('mainMat'), ...matList(bid('mainMat')) },
+        netMat: { on: on('netMat'), ...bm('netMat'), ...matList(bid('netMat')) },
         instr: { on: on('instr'), ...bm('instr'), steps: stepsOf(bid('instr')).map(step) },
         info: { on: on('info'), ...bm('info'), rows: infoOf(bid('info')).map(info) },
         install: { on: on('install'), ...bm('install'), steps: stepsOf(bid('install')).map(step) },

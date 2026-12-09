@@ -108,3 +108,33 @@ describe('PDF blocks travel with the floorplans', () => {
     expect(fieldTabs(s)[0].id).toBe('floorplan');
   });
 });
+
+describe('Material list groups in the packet', () => {
+  const line = (n: number) => ({ group: false as const, item: `Item ${n}`, qty: '1' });
+  const lines = (from: number, count: number) => Array.from({ length: count }, (_, i) => line(from + i));
+
+  it('prints groups as headings within the material list, ungrouped lines last, empty groups left out', () => {
+    const s = sector('customer');
+    const m = s.blocks.mainMat;
+    m.groups = [{ id: 'g1', name: 'Service desk' }, { id: 'g2', name: 'Empty one' }];
+    m.rows[0].group = 'g1';
+    const page = packetPages(s, 'Marcelo').find((p) => p.kind === 'rows' && p.sheet === 'Material list')!;
+    const headings = page.kind === 'rows' ? page.rows.filter((r) => r.group).map((r) => `${'sub' in r && r.sub ? '  ' : ''}${r.item}`) : [];
+    expect(headings).toEqual(['Main materials', '  Service desk', '  Ungrouped', 'Computers & network']);
+  });
+
+  it('moves a group whole to the next page when it fits there, instead of splitting it', () => {
+    const rows: PacketRow[] = [{ group: true, item: 'Main materials' }, { group: true, sub: true, item: 'A' }, ...lines(1, 10), { group: true, sub: true, item: 'B' }, ...lines(11, 5)];
+    const pages = chunkRows(rows, 500);
+    expect(pages).toHaveLength(2);
+    expect(pages[1][0]).toEqual({ group: true, sub: true, item: 'B' });
+    expect(pages[1]).toHaveLength(6);
+  });
+
+  it('still splits a group that is longer than a page', () => {
+    const rows: PacketRow[] = [{ group: true, sub: true, item: 'Huge' }, ...lines(1, 20)];
+    const pages = chunkRows(rows, 500);
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.flat().filter((r) => !r.group)).toHaveLength(20);
+  });
+});

@@ -1,5 +1,6 @@
 import { HELP_DESK } from '../../config';
 import { blockState, customState, isFinal } from './content';
+import { isGrouped, matSections, type MatSection } from './matGroups';
 import { PLAN_KINDS } from './meta';
 import type { CustomBlock, FileRef, MatRow, PlanKey, Sector } from './types';
 
@@ -31,7 +32,11 @@ export const fieldPlans = (s: Sector, owner: string): FieldPlan[] =>
   });
 
 /** A list of rows the crew confirms: a material list or a checklist block. */
-export interface FieldList { block: string; name: string; rows: MatRow[] | null; notice: Notice | null; foot?: string; final: boolean }
+export interface FieldList {
+  block: string; name: string; rows: MatRow[] | null; notice: Notice | null; foot?: string; final: boolean;
+  /** A material list split into groups: its lines by group, ungrouped last. Absent for a flat list. */
+  sections?: MatSection[];
+}
 
 export function fieldLists(s: Sector, owner: string): FieldList[] {
   const out: FieldList[] = [];
@@ -39,7 +44,7 @@ export function fieldLists(s: Sector, owner: string): FieldList[] {
     const b = s.blocks[k];
     if (!b.on) return;
     const ok = !blockState(s.blocks, k).empty;
-    out.push({ block: k, name, rows: ok ? b.rows : null, notice: ok ? null : emptyNotice('material list', owner), final: isFinal(b) });
+    out.push({ block: k, name, rows: ok ? b.rows : null, notice: ok ? null : emptyNotice('material list', owner), final: isFinal(b), ...(ok && isGrouped(b) ? { sections: matSections(b) } : {}) });
   };
   mat('mainMat', 'Main materials');
   mat('netMat', 'Computers & network');
@@ -135,7 +140,8 @@ export function fieldProgress(s: Sector, owner: string): { done: number; total: 
 
 /* ---------- Print packet ---------- */
 
-export type PacketRow = { group: true; item: string } | { group: false; item: string; qty: string; note?: string };
+/** A heading (a list's name; `sub`: a group within a material list) or a line. */
+export type PacketRow = { group: true; item: string; sub?: boolean } | { group: false; item: string; qty: string; note?: string };
 
 export type PacketPage =
   | { kind: 'plan'; sheet: string; file?: FileRef; page: number; pages: number; notice: Notice | null }
@@ -149,21 +155,31 @@ const STEPS_BUDGET = 640;
 const rowHeight = (r: PacketRow) => (r.group ? 44 : r.note ? 54 : 36);
 const stepHeight = (t: string) => 36 + 23 * Math.max(1, Math.ceil(t.length / 78));
 
-/** Splits rows into pages; a group heading never sits alone at the foot of a page. */
+/**
+ * Splits rows into pages; a heading never sits alone at the foot of a page, and a material-list group
+ * (its heading and lines) moves whole to the next page rather than splitting, whenever it fits on one.
+ */
 export function chunkRows(rows: PacketRow[], budget = ROWS_BUDGET): PacketRow[][] {
   const out: PacketRow[][] = [];
   let page: PacketRow[] = [];
   let used = 0;
-  for (const r of rows) {
+  const nextPage = () => {
+    const tail = page[page.length - 1];
+    if (tail?.group) { page.pop(); if (page.length) out.push(page); page = [tail]; used = rowHeight(tail); }
+    else { out.push(page); page = []; used = 0; }
+  };
+  rows.forEach((r, i) => {
     const h = rowHeight(r);
-    if (used + h > budget && page.length) {
-      const tail = page[page.length - 1];
-      if (tail.group) { page.pop(); if (page.length) out.push(page); page = [tail]; used = rowHeight(tail); }
-      else { out.push(page); page = []; used = 0; }
+    if (r.group && r.sub && page.length) {
+      let unit = h;
+      for (let j = i + 1; j < rows.length && !rows[j].group; j++) unit += rowHeight(rows[j]);
+      const carried = page[page.length - 1].group ? rowHeight(page[page.length - 1]) : 0;
+      if (used + unit > budget && unit + carried <= budget) nextPage();
     }
+    if (used + h > budget && page.length) nextPage();
     page.push(r);
     used += h;
-  }
+  });
   if (page.length) out.push(page);
   return out.length ? out : [[]];
 }
@@ -204,7 +220,9 @@ export function packetPages(s: Sector, owner: string): PacketPage[] {
       pages.push({ kind: 'rows', sheet: 'Material list', title: 'Material list', rows: [], notice: lists[0].notice, qty: true, sign: true, continues: false, notFinal: false });
     } else {
       const rows: PacketRow[] = lists.flatMap((l): PacketRow[] => l.rows
-        ? [{ group: true, item: l.name }, ...matRows(l.rows)]
+        ? [{ group: true, item: l.name }, ...(l.sections
+          ? l.sections.filter((sec) => sec.rows.length).flatMap((sec): PacketRow[] => [{ group: true, sub: true, item: sec.name.trim() || 'Untitled group' }, ...matRows(sec.rows)])
+          : matRows(l.rows))]
         : [{ group: true, item: `${l.name} · nothing written yet` }]);
       const chunks = chunkRows(rows);
       const notFinal = released.some((l) => !l.final);

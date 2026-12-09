@@ -31,6 +31,17 @@ describe('app data as database rows', () => {
     expect(diff.upsert).toEqual({ content_blocks: [expect.objectContaining({ id: 'customer:plan:A', file_rotation: 270 })] });
   });
 
+  it('keeps material list groups and which group each line is in; a list without groups stays flat', () => {
+    const d = seed();
+    const m = d.sectors.find((x) => x.id === 'customer')!.blocks.mainMat;
+    m.groups = [{ id: 'g-desk', name: 'Service desk' }, { id: 'g-lost', name: 'Lost property' }];
+    m.rows[0].group = 'g-lost';
+    const back = fromRows(toRows(d));
+    expect(back.sectors.find((x) => x.id === 'customer')!.blocks.mainMat).toMatchObject({ groups: m.groups, rows: expect.arrayContaining([expect.objectContaining({ id: m.rows[0].id, group: 'g-lost' })]) });
+    expect(back.sectors.find((x) => x.id === 'customer')!.blocks.netMat.groups).toBeUndefined();
+    expect(norm(back)).toEqual(norm(d));
+  });
+
   it('writes only the rows that changed, and deletes the ones that went', () => {
     const before = seed();
     const after = structuredClone(before);
