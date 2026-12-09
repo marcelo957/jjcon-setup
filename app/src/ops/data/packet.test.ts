@@ -113,14 +113,18 @@ describe('Material list groups in the packet', () => {
   const line = (n: number) => ({ group: false as const, item: `Item ${n}`, qty: '1' });
   const lines = (from: number, count: number) => Array.from({ length: count }, (_, i) => line(from + i));
 
-  it('prints groups as headings within the material list, ungrouped lines last, empty groups left out', () => {
+  it('prints the list\'s own lines first, then each group under its heading, empty groups left out', () => {
     const s = sector('customer');
     const m = s.blocks.mainMat;
     m.groups = [{ id: 'g1', name: 'Service desk' }, { id: 'g2', name: 'Empty one' }];
     m.rows[0].group = 'g1';
     const page = packetPages(s, 'Marcelo').find((p) => p.kind === 'rows' && p.sheet === 'Material list')!;
     const headings = page.kind === 'rows' ? page.rows.filter((r) => r.group).map((r) => `${'sub' in r && r.sub ? '  ' : ''}${r.item}`) : [];
-    expect(headings).toEqual(['Main materials', '  Service desk', '  Ungrouped', 'Computers & network']);
+    expect(headings).toEqual(['Main materials', '  Service desk', 'Computers & network']);
+    const rows = page.kind === 'rows' ? page.rows : [];
+    const desk = rows.findIndex((r) => r.item === 'Service desk');
+    expect(rows.slice(1, desk).every((r) => !r.group)).toBe(true);
+    expect(rows[desk + 1].item).toBe(m.rows[0].item);
   });
 
   it('moves a group whole to the next page when it fits there, instead of splitting it', () => {

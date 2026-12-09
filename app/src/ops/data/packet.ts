@@ -221,7 +221,9 @@ export function packetPages(s: Sector, owner: string): PacketPage[] {
     } else {
       const rows: PacketRow[] = lists.flatMap((l): PacketRow[] => l.rows
         ? [{ group: true, item: l.name }, ...(l.sections
-          ? l.sections.filter((sec) => sec.rows.length).flatMap((sec): PacketRow[] => [{ group: true, sub: true, item: sec.name.trim() || 'Untitled group' }, ...matRows(sec.rows)])
+          ? l.sections.filter((sec) => sec.rows.length).flatMap((sec): PacketRow[] => (sec.id
+            ? [{ group: true, sub: true, item: sec.name.trim() || 'Untitled group' }, ...matRows(sec.rows)]
+            : matRows(sec.rows)))
           : matRows(l.rows))]
         : [{ group: true, item: `${l.name} · nothing written yet` }]);
       const chunks = chunkRows(rows);

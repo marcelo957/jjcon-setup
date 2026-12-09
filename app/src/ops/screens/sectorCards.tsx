@@ -312,7 +312,9 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
                   {editing && locked && <Locked />}
                   {isGrouped(s.blocks[g.key])
                     ? matSections(s.blocks[g.key]).map((sec) => {
-                        const key = `${s.id}:${g.key}:${sec.id ?? 'ungrouped'}`;
+                        // The list's own lines come first, straight under its heading; the groups follow.
+                        if (!sec.id) return sec.rows.length ? <MatTable key="list" rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} /> : null;
+                        const key = `${s.id}:${g.key}:${sec.id}`;
                         return (
                           <GroupSection key={key} sec={sec} collapsed={isCollapsed(key)} toggle={() => toggle(key)}>
                             <MatTable rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} />
@@ -349,18 +351,19 @@ function GroupSection({ sec, collapsed, toggle, children }: { sec: MatSection; c
 
 /**
  * The material list in edit mode. Without groups, it's the flat list it always was, plus "Add group".
- * With groups, each group has its name, order and remove controls and its own lines; lines can move
- * between groups, and lines in no group sit last under "Ungrouped".
+ * With groups, the list's own lines stay first, and each group below has its name, order and remove
+ * controls and its own lines; lines can move between groups and back to the list itself.
  */
 function GroupedRowsEditor({ block, change }: { block: MatBlock; change: (fn: (b: MatBlock) => void) => void }) {
   const [removing, setRemoving] = useState<{ id: string; to: string } | null>(null);
   const groups = block.groups ?? [];
   const sections = matSections(block);
-  const loose = sections.find((x) => x.id === null && groups.length);
+  const own = sections.find((x) => x.id === null)!;
   const move = (rowId: string, to: string | null) => change((b) => moveRow(b, rowId, to));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {!groups.length && <RowsEditor rows={block.rows} onChange={(fn) => change((b) => editSection(b, null, fn))} />}
+      <RowsEditor rows={own.rows} onChange={(fn) => change((b) => editSection(b, null, fn))}
+        {...(groups.length ? { groups, current: null, onMove: move } : {})} />
       {groups.map((grp, i) => {
         const sec = sections.find((x) => x.id === grp.id)!;
         const others = groups.filter((x) => x.id !== grp.id);
@@ -372,14 +375,14 @@ function GroupedRowsEditor({ block, change }: { block: MatBlock; change: (fn: (b
               <button type="button" className="icon-btn" disabled={i === 0} onClick={() => change((b) => moveGroup(b, grp.id, -1))} aria-label={`Move group ${grp.name || i + 1} up`} title="Move group up"><Icon fa="arrow-up" size={14} /></button>
               <button type="button" className="icon-btn" disabled={i === groups.length - 1} onClick={() => change((b) => moveGroup(b, grp.id, 1))} aria-label={`Move group ${grp.name || i + 1} down`} title="Move group down"><Icon fa="arrow-down" size={14} /></button>
               <button type="button" className="icon-btn icon-btn--danger" aria-label={`Remove group ${grp.name || i + 1}`} title="Remove group"
-                onClick={() => (sec.rows.length ? setRemoving({ id: grp.id, to: others[0]?.id ?? '' }) : change((b) => removeGroup(b, grp.id, null)))}><Icon fa="trash" size={14} /></button>
+                onClick={() => (sec.rows.length ? setRemoving({ id: grp.id, to: '' }) : change((b) => removeGroup(b, grp.id, null)))}><Icon fa="trash" size={14} /></button>
             </div>
             {removing?.id === grp.id && (
               <div role="group" aria-label="Remove group" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '8px 0', padding: '8px 10px', borderRadius: 6, background: 'var(--color-neutral-surface-100)', fontSize: 13 }}>
                 <span>Remove “{grp.name.trim() || 'Untitled group'}”. Its {plural(sec.rows.length, 'item')}:</span>
                 <select className="input input--sm" style={{ flex: '0 1 240px' }} aria-label="Where its items go" value={removing.to} onChange={(e) => setRemoving({ id: grp.id, to: e.target.value })}>
+                  <option value="">Move to the list itself, no group</option>
                   {others.map((o) => <option key={o.id} value={o.id}>Move to {o.name.trim() || 'Untitled group'}</option>)}
-                  <option value="">Move out to the ungrouped list</option>
                 </select>
                 <Button size="small" variant="neutral" outlined onClick={() => { change((b) => removeGroup(b, grp.id, removing.to || null)); setRemoving(null); }}>Remove group</Button>
                 <Button size="small" variant="neutral" ghost onClick={() => setRemoving(null)}>Cancel</Button>
@@ -389,12 +392,6 @@ function GroupedRowsEditor({ block, change }: { block: MatBlock; change: (fn: (b
           </div>
         );
       })}
-      {loose && (
-        <div style={{ border: '1px dashed var(--border-divider)', borderRadius: 6, padding: '8px 10px' }}>
-          <div className="overline overline--secondary">Ungrouped</div>
-          <RowsEditor rows={loose.rows} onChange={(fn) => change((b) => editSection(b, null, fn))} groups={groups} current={null} onMove={move} />
-        </div>
-      )}
       <div><Button size="small" variant="neutral" outlined icon="layer-group" onClick={() => change((b) => addGroup(b, { id: newId('mg'), name: '' }))}>Add group</Button></div>
     </div>
   );

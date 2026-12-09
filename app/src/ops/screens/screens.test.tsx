@@ -246,7 +246,10 @@ describe('Sector page', () => {
     const head = screen.getByRole('button', { name: /Service desk/ });
     expect(head).toHaveAttribute('aria-expanded', 'true');
     expect(within(head).getByText(/\/ 1 checked/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Ungrouped/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ungrouped/ })).not.toBeInTheDocument();
+    // The list's own lines come before the group's heading.
+    const own = opsStore().sector('customer')!.blocks.mainMat.rows.find((r) => !r.group)!;
+    expect(screen.getByRole('checkbox', { name: `Confirm ${own.item}` }).compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const first = opsStore().sector('customer')!.blocks.mainMat.rows[0].item;
     expect(screen.getByRole('checkbox', { name: `Confirm ${first}` })).toBeInTheDocument();
     await user.click(head);

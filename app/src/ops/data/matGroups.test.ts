@@ -16,30 +16,30 @@ describe('Material list groups', () => {
     expect(b.rows.every((r) => !('group' in r))).toBe(true);
   });
 
-  it('adds, fills, renames and reorders groups; lines in no group come last', () => {
+  it('adds, fills, renames and reorders groups; the list\'s own lines stay first', () => {
     const b = list();
     addGroup(b, { id: 'g1', name: 'Mat Area' });
     addGroup(b, { id: 'g2', name: 'Scoring Table' });
-    expect(ids(b)).toEqual([['Mat Area', ''], ['Scoring Table', ''], ['Ungrouped', 'abc']]);
+    expect(ids(b)).toEqual([['', 'abc'], ['Mat Area', ''], ['Scoring Table', '']]);
     moveRow(b, 'b', 'g2');
     editSection(b, 'g1', (rows) => { rows.push(row('d')); });
-    expect(ids(b)).toEqual([['Mat Area', 'd'], ['Scoring Table', 'b'], ['Ungrouped', 'ac']]);
+    expect(ids(b)).toEqual([['', 'ac'], ['Mat Area', 'd'], ['Scoring Table', 'b']]);
     renameGroup(b, 'g2', 'Scoring');
     moveGroup(b, 'g2', -1);
-    expect(ids(b)).toEqual([['Scoring', 'b'], ['Mat Area', 'd'], ['Ungrouped', 'ac']]);
-    expect(b.rows.map((r) => r.id)).toEqual(['b', 'd', 'a', 'c']);
+    expect(ids(b)).toEqual([['', 'ac'], ['Scoring', 'b'], ['Mat Area', 'd']]);
+    expect(b.rows.map((r) => r.id)).toEqual(['a', 'c', 'b', 'd']);
   });
 
-  it('never deletes lines with a group: they move to another group or out to the ungrouped lines', () => {
+  it('never deletes lines with a group: they move to another group or back to the list itself', () => {
     const b = list();
     addGroup(b, { id: 'g1', name: 'Mat Area' });
     addGroup(b, { id: 'g2', name: 'Warm-up' });
     moveRow(b, 'a', 'g1'); moveRow(b, 'b', 'g1');
     removeGroup(b, 'g1', 'g2');
-    expect(ids(b)).toEqual([['Warm-up', 'ab'], ['Ungrouped', 'c']]);
+    expect(ids(b)).toEqual([['', 'c'], ['Warm-up', 'ab']]);
     removeGroup(b, 'g2', null);
     expect(b.groups).toBeUndefined();
-    expect(ids(b)).toEqual([['', 'abc']]);
+    expect(ids(b)).toEqual([['', 'cab']]); // moved lines join the end of the list
   });
 
   it('counts lines, not groups, toward the block having content', () => {
