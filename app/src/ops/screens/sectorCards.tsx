@@ -1,10 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { Fragment, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from '../../ds/Button';
 import { Icon } from '../../ds/Icon';
 import { slotState } from '../data/content';
 import { customKind } from '../data/meta';
 import { dateLabel, dayLabel, materialGroups, plansOf, sizeLabel } from '../data/selectors';
-import { addGroup, editSection, isGrouped, matSections, moveGroup, moveRow, removeGroup, renameGroup, type MatSection } from '../data/matGroups';
+import { addGroup, editSection, isGrouped, matSections, moveGroup, placeGroup, placeRow, removeGroup, renameGroup, type MatSection } from '../data/matGroups';
 import type { CustomBlock, FileRef, MatBlock, MatGroup, MatRow, PlanKey, Sector, Step } from '../data/types';
 import { opsStore } from '../data/store';
 import { plural } from '../data/tasks';
@@ -307,7 +307,9 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
             <div className="overline" style={{ paddingBottom: 4, borderBottom: '2px solid var(--border-divider)' }}>{g.name}</div>
             <BlockStatus s={s} slot={g.key} info={info} pn={pn} meId={meId} editing={editing} />
             {editing && !locked
-              ? <GroupedRowsEditor block={s.blocks[g.key]} change={(fn) => change((d) => { fn(d.blocks[g.key]); })} />
+              ? <GroupedRowsEditor block={s.blocks[g.key]} change={(fn) => change((d) => { fn(d.blocks[g.key]); })}
+                  // A new order is saved for everyone at once; the rest of the edit waits for Save changes.
+                  reorder={(fn) => { change((d) => { fn(d.blocks[g.key]); }); opsStore().reorderMaterial(s.id, g.key, fn); }} />
               : <>
                   {editing && locked && <Locked />}
                   {isGrouped(s.blocks[g.key])
@@ -349,49 +351,187 @@ function GroupSection({ sec, collapsed, toggle, children }: { sec: MatSection; c
   );
 }
 
+/** Drag-to-reorder for one section of a material list in edit mode (a group, or the list's own lines). */
+interface RowDrag {
+  dragging: string | null;
+  /** Where the insertion line shows in this section: before that line's id, null at the end, undefined not here. */
+  marker: string | null | undefined;
+  start: (rowId: string, e: DragEvent, rowEl: HTMLElement | null) => void;
+  overRow: (rowId: string, e: DragEvent) => void;
+  overEnd: (e: DragEvent) => void;
+  drop: (e: DragEvent) => void;
+  end: () => void;
+  key: (rowId: string, e: KeyboardEvent) => void;
+}
+
+const DropLine = () => <div aria-hidden="true" style={{ height: 3, margin: '2px 0 4px', borderRadius: 2, background: 'var(--brand-primary)' }} />;
+
+/** The grip that starts a drag; also moves its line or group with the arrow keys. */
+function DragHandle({ label, dataId, onDragStart, onDragEnd, onKeyDown }: {
+  label: string; dataId: string; onDragStart: (e: DragEvent) => void; onDragEnd: () => void; onKeyDown: (e: KeyboardEvent) => void;
+}) {
+  return (
+    <span role="button" tabIndex={0} draggable data-drag-id={dataId} aria-label={label} title="Drag to reorder, or use the arrow keys"
+      onDragStart={onDragStart} onDragEnd={onDragEnd} onKeyDown={onKeyDown}
+      style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 32, flex: '0 0 24px', cursor: 'grab', color: 'var(--icon-tertiary)', borderRadius: 4 }}>
+      <Icon fa="grip-vertical" size={14} />
+    </span>
+  );
+}
+
+const refocus = (id: string) => setTimeout(() => (document.querySelector(`[data-drag-id="${id}"]`) as HTMLElement | null)?.focus(), 0);
+
 /**
  * The material list in edit mode. Without groups, it's the flat list it always was, plus "Add group".
  * With groups, the list's own lines stay first, and each group below has its name, order and remove
- * controls and its own lines; lines can move between groups and back to the list itself.
+ * controls and its own lines. Lines and groups are reordered by dragging their grip (or with the arrow
+ * keys on it); a new order is saved at once through `reorder`, unlike the rest of the edit.
  */
-function GroupedRowsEditor({ block, change }: { block: MatBlock; change: (fn: (b: MatBlock) => void) => void }) {
+function GroupedRowsEditor({ block, change, reorder }: { block: MatBlock; change: (fn: (b: MatBlock) => void) => void; reorder: (fn: (b: MatBlock) => void) => void }) {
   const [removing, setRemoving] = useState<{ id: string; to: string } | null>(null);
+  const [drag, setDrag] = useState<{ kind: 'row' | 'group'; id: string } | null>(null);
+  const [over, setOver] = useState<{ section: string | null; before: string | null } | null>(null);
+  const [overGroup, setOverGroup] = useState<string | null | undefined>(undefined);
+  const boxes = useRef(new Map<string, HTMLDivElement>());
   const groups = block.groups ?? [];
   const sections = matSections(block);
   const own = sections.find((x) => x.id === null)!;
-  const move = (rowId: string, to: string | null) => change((b) => moveRow(b, rowId, to));
+  const clear = () => { setDrag(null); setOver(null); setOverGroup(undefined); };
+  const moveTo = (rowId: string, to: string | null) => reorder((b) => placeRow(b, rowId, to, null));
+
+  const rowDrag = (section: string | null): RowDrag => {
+    const rows = sections.find((x) => x.id === section)?.rows ?? [];
+    const set = (before: string | null) => { if (over?.section !== section || over.before !== before) setOver({ section, before }); };
+    return {
+      dragging: drag?.kind === 'row' ? drag.id : null,
+      marker: drag?.kind === 'row' && over?.section === section ? over.before : undefined,
+      start: (rowId, e, rowEl) => {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', rowId);
+        if (rowEl) e.dataTransfer.setDragImage(rowEl, 16, rowEl.offsetHeight / 2);
+        setDrag({ kind: 'row', id: rowId });
+      },
+      overRow: (rowId, e) => {
+        if (drag?.kind !== 'row') return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        const box = e.currentTarget.getBoundingClientRect();
+        const i = rows.findIndex((r) => r.id === rowId);
+        set(e.clientY > box.top + box.height / 2 ? rows[i + 1]?.id ?? null : rowId);
+      },
+      overEnd: (e) => {
+        if (drag?.kind !== 'row') return;
+        e.preventDefault();
+        e.stopPropagation();
+        set(null);
+      },
+      drop: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (drag?.kind === 'row' && over) {
+          const { id } = drag;
+          reorder((b) => placeRow(b, id, over.section, over.before));
+        }
+        clear();
+      },
+      end: clear,
+      key: (rowId, e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        const s = sections.findIndex((x) => x.id === section);
+        const i = rows.findIndex((r) => r.id === rowId);
+        if (e.key === 'ArrowUp') {
+          if (i > 0) reorder((b) => placeRow(b, rowId, section, rows[i - 1].id));
+          else if (s > 0) reorder((b) => placeRow(b, rowId, sections[s - 1].id, null));
+        } else if (i < rows.length - 1) reorder((b) => placeRow(b, rowId, section, rows[i + 2]?.id ?? null));
+        else if (s < sections.length - 1) reorder((b) => placeRow(b, rowId, sections[s + 1].id, sections[s + 1].rows[0]?.id ?? null));
+        refocus(rowId);
+      }
+    };
+  };
+
+  const overGroupBox = (grp: MatGroup, i: number, e: DragEvent) => {
+    if (drag?.kind === 'row') { // over the group's heading: into the top of the group
+      e.preventDefault();
+      const first = sections.find((x) => x.id === grp.id)?.rows[0]?.id ?? null;
+      if (over?.section !== grp.id || over.before !== first) setOver({ section: grp.id, before: first });
+      return;
+    }
+    if (drag?.kind !== 'group') return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const box = e.currentTarget.getBoundingClientRect();
+    const before = e.clientY > box.top + box.height / 2 ? groups[i + 1]?.id ?? null : grp.id;
+    if (overGroup !== before) setOverGroup(before);
+  };
+  const dropOnGroupBox = (e: DragEvent) => {
+    e.preventDefault();
+    if (drag?.kind === 'group' && overGroup !== undefined) {
+      const { id } = drag;
+      const before = overGroup;
+      reorder((b) => placeGroup(b, id, before));
+    } else if (drag?.kind === 'row' && over) {
+      const { id } = drag;
+      reorder((b) => placeRow(b, id, over.section, over.before));
+    }
+    clear();
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <RowsEditor rows={own.rows} onChange={(fn) => change((b) => editSection(b, null, fn))}
-        {...(groups.length ? { groups, current: null, onMove: move } : {})} />
+      <RowsEditor rows={own.rows} onChange={(fn) => change((b) => editSection(b, null, fn))} drag={rowDrag(null)}
+        {...(groups.length ? { groups, current: null, onMove: moveTo } : {})} />
       {groups.map((grp, i) => {
         const sec = sections.find((x) => x.id === grp.id)!;
         const others = groups.filter((x) => x.id !== grp.id);
+        const name = grp.name.trim() || 'Untitled group';
         return (
-          <div key={grp.id} style={{ border: '1px solid var(--border-subtle)', borderLeft: '4px solid var(--brand-primary)', borderRadius: 6, padding: '8px 10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <input className="input input--sm" style={{ flex: '1 1 220px', fontWeight: 600 }} aria-label={`Group ${i + 1} name`} placeholder="Group name, e.g. Scoring Table"
-                value={grp.name} onChange={(e) => change((b) => renameGroup(b, grp.id, e.target.value))} />
-              <button type="button" className="icon-btn" disabled={i === 0} onClick={() => change((b) => moveGroup(b, grp.id, -1))} aria-label={`Move group ${grp.name || i + 1} up`} title="Move group up"><Icon fa="arrow-up" size={14} /></button>
-              <button type="button" className="icon-btn" disabled={i === groups.length - 1} onClick={() => change((b) => moveGroup(b, grp.id, 1))} aria-label={`Move group ${grp.name || i + 1} down`} title="Move group down"><Icon fa="arrow-down" size={14} /></button>
-              <button type="button" className="icon-btn icon-btn--danger" aria-label={`Remove group ${grp.name || i + 1}`} title="Remove group"
-                onClick={() => (sec.rows.length ? setRemoving({ id: grp.id, to: '' }) : change((b) => removeGroup(b, grp.id, null)))}><Icon fa="trash" size={14} /></button>
-            </div>
-            {removing?.id === grp.id && (
-              <div role="group" aria-label="Remove group" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '8px 0', padding: '8px 10px', borderRadius: 6, background: 'var(--color-neutral-surface-100)', fontSize: 13 }}>
-                <span>Remove “{grp.name.trim() || 'Untitled group'}”. Its {plural(sec.rows.length, 'item')}:</span>
-                <select className="input input--sm" style={{ flex: '0 1 240px' }} aria-label="Where its items go" value={removing.to} onChange={(e) => setRemoving({ id: grp.id, to: e.target.value })}>
-                  <option value="">Move to the list itself, no group</option>
-                  {others.map((o) => <option key={o.id} value={o.id}>Move to {o.name.trim() || 'Untitled group'}</option>)}
-                </select>
-                <Button size="small" variant="neutral" outlined onClick={() => { change((b) => removeGroup(b, grp.id, removing.to || null)); setRemoving(null); }}>Remove group</Button>
-                <Button size="small" variant="neutral" ghost onClick={() => setRemoving(null)}>Cancel</Button>
+          <Fragment key={grp.id}>
+            {drag?.kind === 'group' && overGroup === grp.id && <DropLine />}
+            <div ref={(el) => { if (el) boxes.current.set(grp.id, el); else boxes.current.delete(grp.id); }}
+              onDragOver={(e) => overGroupBox(grp, i, e)} onDrop={dropOnGroupBox}
+              style={{ border: '1px solid var(--border-subtle)', borderLeft: '4px solid var(--brand-primary)', borderRadius: 6, padding: '8px 10px', opacity: drag?.kind === 'group' && drag.id === grp.id ? 0.4 : 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <DragHandle label={`Move group ${name}`} dataId={grp.id}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', grp.id);
+                    const el = boxes.current.get(grp.id);
+                    if (el) e.dataTransfer.setDragImage(el, 16, 20);
+                    setDrag({ kind: 'group', id: grp.id });
+                  }}
+                  onDragEnd={clear}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                    e.preventDefault();
+                    reorder((b) => moveGroup(b, grp.id, e.key === 'ArrowUp' ? -1 : 1));
+                    refocus(grp.id);
+                  }} />
+                <input className="input input--sm" style={{ flex: '1 1 220px', fontWeight: 600 }} aria-label={`Group ${i + 1} name`} placeholder="Group name, e.g. Scoring Table"
+                  value={grp.name} onChange={(e) => change((b) => renameGroup(b, grp.id, e.target.value))} />
+                <button type="button" className="icon-btn" disabled={i === 0} onClick={() => reorder((b) => moveGroup(b, grp.id, -1))} aria-label={`Move group ${grp.name || i + 1} up`} title="Move group up"><Icon fa="arrow-up" size={14} /></button>
+                <button type="button" className="icon-btn" disabled={i === groups.length - 1} onClick={() => reorder((b) => moveGroup(b, grp.id, 1))} aria-label={`Move group ${grp.name || i + 1} down`} title="Move group down"><Icon fa="arrow-down" size={14} /></button>
+                <button type="button" className="icon-btn icon-btn--danger" aria-label={`Remove group ${grp.name || i + 1}`} title="Remove group"
+                  onClick={() => (sec.rows.length ? setRemoving({ id: grp.id, to: '' }) : change((b) => removeGroup(b, grp.id, null)))}><Icon fa="trash" size={14} /></button>
               </div>
-            )}
-            <RowsEditor rows={sec.rows} onChange={(fn) => change((b) => editSection(b, grp.id, fn))} groups={groups} current={grp.id} onMove={move} />
-          </div>
+              {removing?.id === grp.id && (
+                <div role="group" aria-label="Remove group" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '8px 0', padding: '8px 10px', borderRadius: 6, background: 'var(--color-neutral-surface-100)', fontSize: 13 }}>
+                  <span>Remove “{name}”. Its {plural(sec.rows.length, 'item')}:</span>
+                  <select className="input input--sm" style={{ flex: '0 1 240px' }} aria-label="Where its items go" value={removing.to} onChange={(e) => setRemoving({ id: grp.id, to: e.target.value })}>
+                    <option value="">Move to the list itself, no group</option>
+                    {others.map((o) => <option key={o.id} value={o.id}>Move to {o.name.trim() || 'Untitled group'}</option>)}
+                  </select>
+                  <Button size="small" variant="neutral" outlined onClick={() => { change((b) => removeGroup(b, grp.id, removing.to || null)); setRemoving(null); }}>Remove group</Button>
+                  <Button size="small" variant="neutral" ghost onClick={() => setRemoving(null)}>Cancel</Button>
+                </div>
+              )}
+              <RowsEditor rows={sec.rows} onChange={(fn) => change((b) => editSection(b, grp.id, fn))} groups={groups} current={grp.id} onMove={moveTo} drag={rowDrag(grp.id)} />
+            </div>
+          </Fragment>
         );
       })}
+      {drag?.kind === 'group' && overGroup === null && <DropLine />}
       <div><Button size="small" variant="neutral" outlined icon="layer-group" onClick={() => change((b) => addGroup(b, { id: newId('mg'), name: '' }))}>Add group</Button></div>
     </div>
   );
@@ -419,31 +559,44 @@ function MatTable({ rows, canCheck, toggle }: { rows: MatRow[]; canCheck: boolea
   );
 }
 
-function RowsEditor({ rows, onChange, itemLabel = 'Item', groups, current, onMove }: {
+function RowsEditor({ rows, onChange, itemLabel = 'Item', groups, current, onMove, drag }: {
   rows: MatRow[]; onChange: (fn: (rows: MatRow[]) => void) => void; itemLabel?: string;
   /** With groups: a "move to group" choice on each line. */
   groups?: MatGroup[]; current?: string | null; onMove?: (rowId: string, to: string | null) => void;
+  /** Material lists: a grip on each line to drag it into place. */
+  drag?: RowDrag;
 }) {
+  const els = useRef(new Map<string, HTMLDivElement>());
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 0' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', padding: '8px 0' }} onDragOver={drag?.overEnd} onDrop={drag?.drop}>
       {rows.map((r, i) => (
-        <div key={r.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input className="input input--sm" style={{ flex: '2 1 220px' }} aria-label={`${itemLabel} ${i + 1}`} value={r.item} placeholder={itemLabel}
-            onChange={(e) => onChange((l) => { l[i].item = e.target.value; })} />
-          <input className="input input--sm input--mono" style={{ flex: '0 0 72px', textAlign: 'right' }} aria-label={`Quantity ${i + 1}`} type="number" min={0} value={r.qty}
-            onChange={(e) => onChange((l) => { l[i].qty = Math.max(0, Number(e.target.value) || 0); })} />
-          <input className="input input--sm" style={{ flex: '2 1 200px' }} aria-label={`Note ${i + 1}`} value={r.note ?? ''} placeholder="Note (optional)"
-            onChange={(e) => onChange((l) => { l[i].note = e.target.value || undefined; })} />
-          {groups && onMove && (
-            <select className="input input--sm" style={{ flex: '0 1 170px' }} aria-label={`Group for ${r.item || `row ${i + 1}`}`} value={current ?? ''}
-              onChange={(e) => onMove(r.id, e.target.value || null)}>
-              {groups.map((g) => <option key={g.id} value={g.id}>{g.name.trim() || 'Untitled group'}</option>)}
-              <option value="">No group</option>
-            </select>
-          )}
-          <button type="button" className="icon-btn icon-btn--danger" aria-label={`Remove ${r.item || `row ${i + 1}`}`} onClick={() => onChange((l) => { l.splice(i, 1); })}><Icon fa="trash" size={14} /></button>
-        </div>
+        <Fragment key={r.id}>
+          {drag?.marker === r.id && <DropLine />}
+          <div ref={(el) => { if (el) els.current.set(r.id, el); else els.current.delete(r.id); }}
+            onDragOver={drag ? (e) => drag.overRow(r.id, e) : undefined}
+            style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', paddingBottom: 6, opacity: drag?.dragging === r.id ? 0.4 : 1 }}>
+            {drag && (
+              <DragHandle label={`Move ${r.item || `row ${i + 1}`}`} dataId={r.id}
+                onDragStart={(e) => drag.start(r.id, e, els.current.get(r.id) ?? null)} onDragEnd={drag.end} onKeyDown={(e) => drag.key(r.id, e)} />
+            )}
+            <input className="input input--sm" style={{ flex: '2 1 220px' }} aria-label={`${itemLabel} ${i + 1}`} value={r.item} placeholder={itemLabel}
+              onChange={(e) => onChange((l) => { l[i].item = e.target.value; })} />
+            <input className="input input--sm input--mono" style={{ flex: '0 0 72px', textAlign: 'right' }} aria-label={`Quantity ${i + 1}`} type="number" min={0} value={r.qty}
+              onChange={(e) => onChange((l) => { l[i].qty = Math.max(0, Number(e.target.value) || 0); })} />
+            <input className="input input--sm" style={{ flex: '2 1 200px' }} aria-label={`Note ${i + 1}`} value={r.note ?? ''} placeholder="Note (optional)"
+              onChange={(e) => onChange((l) => { l[i].note = e.target.value || undefined; })} />
+            {groups && onMove && (
+              <select className="input input--sm" style={{ flex: '0 1 170px' }} aria-label={`Group for ${r.item || `row ${i + 1}`}`} value={current ?? ''}
+                onChange={(e) => onMove(r.id, e.target.value || null)}>
+                {groups.map((g) => <option key={g.id} value={g.id}>{g.name.trim() || 'Untitled group'}</option>)}
+                <option value="">No group</option>
+              </select>
+            )}
+            <button type="button" className="icon-btn icon-btn--danger" aria-label={`Remove ${r.item || `row ${i + 1}`}`} onClick={() => onChange((l) => { l.splice(i, 1); })}><Icon fa="trash" size={14} /></button>
+          </div>
+        </Fragment>
       ))}
+      {drag?.marker === null && <DropLine />}
       <div><Button size="small" variant="neutral" outlined icon="plus" onClick={() => onChange((l) => { l.push({ id: newId('m'), item: '', qty: 1, checked: false }); })}>Add row</Button></div>
     </div>
   );

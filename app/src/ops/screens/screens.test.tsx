@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AppRoutes } from '../../App';
@@ -278,6 +278,35 @@ describe('Sector page', () => {
     m = opsStore().sector('goodie-booth')!.blocks.mainMat;
     expect(m.groups).toBeUndefined();
     expect(m.rows.map((r) => r.id).sort()).toEqual([...before].sort());
+  });
+
+  it('reorders material lines by dragging their grip in edit mode, saved at once without counting as an edit', async () => {
+    await renderAs('admin', '/sectors/goodie-booth?edit=1');
+    const before = opsStore().sector('goodie-booth')!.blocks.mainMat;
+    const [a, , c] = before.rows;
+    const dt = { setData: () => {}, setDragImage: () => {}, effectAllowed: '', dropEffect: '' };
+    const handle = (item: string) => screen.getByRole('button', { name: `Move ${item}` });
+    fireEvent.dragStart(handle(c.item), { dataTransfer: dt });
+    const target = handle(a.item).parentElement!;
+    fireEvent.dragOver(target, { dataTransfer: dt, clientY: 0 });
+    expect(target.previousElementSibling).toHaveAttribute('aria-hidden', 'true'); // the drop line
+    fireEvent.drop(target, { dataTransfer: dt });
+    const after = opsStore().sector('goodie-booth')!.blocks.mainMat;
+    expect(after.rows.map((r) => r.id).slice(0, 3)).toEqual([c.id, a.id, before.rows[1].id]);
+    expect(after.edited).toEqual(before.edited);
+    expect(screen.queryByText(/Unsaved changes/)).not.toBeInTheDocument();
+  });
+
+  it('moves a line with the arrow keys on its grip, and shows no grips outside edit mode', async () => {
+    const user = await renderAs('admin', '/sectors/goodie-booth?edit=1');
+    const [a, b] = opsStore().sector('goodie-booth')!.blocks.mainMat.rows;
+    screen.getByRole('button', { name: `Move ${b.item}` }).focus();
+    await user.keyboard('{ArrowUp}');
+    expect(opsStore().sector('goodie-booth')!.blocks.mainMat.rows.slice(0, 2).map((r) => r.id)).toEqual([b.id, a.id]);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: /^Move / })).not.toBeInTheDocument();
+    // The new order stays: it was saved on the move, not with the edit.
+    expect(opsStore().sector('goodie-booth')!.blocks.mainMat.rows[0].id).toBe(b.id);
   });
 
   it('shows the missing-PDF notice for a required plan with no file', async () => {

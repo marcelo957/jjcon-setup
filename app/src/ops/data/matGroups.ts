@@ -77,3 +77,30 @@ export function editSection(b: MatBlock, id: string | null, fn: (rows: MatRow[])
   b.rows = [...sections.map((s) => (s.id === id ? rows : s.rows)), ...(known ? [] : [rows])].flat();
   settle(b);
 }
+
+/**
+ * Put a line in `to` (a group id, or null for the list's own lines), just before line `beforeId`, or
+ * at the end of that section when `beforeId` is null or not there. Unknown ids leave the list as it is,
+ * so the same move can be applied to a copy that doesn't have a line or group yet.
+ */
+export function placeRow(b: MatBlock, rowId: string, to: string | null, beforeId: string | null) {
+  if (to && !b.groups?.some((g) => g.id === to)) return;
+  const from = b.rows.findIndex((r) => r.id === rowId);
+  if (from < 0 || rowId === beforeId) return;
+  const [r] = b.rows.splice(from, 1);
+  if (to) r.group = to; else delete r.group;
+  const at = beforeId ? b.rows.findIndex((x) => x.id === beforeId && (x.group ?? null) === to) : -1;
+  if (at >= 0) b.rows.splice(at, 0, r); else b.rows.push(r);
+  settle(b);
+}
+
+/** Put a group just before group `beforeId`, or last when null. Its lines move with it. */
+export function placeGroup(b: MatBlock, groupId: string, beforeId: string | null) {
+  const gs = b.groups ?? [];
+  const from = gs.findIndex((g) => g.id === groupId);
+  if (from < 0 || groupId === beforeId) return;
+  const [g] = gs.splice(from, 1);
+  const at = beforeId ? gs.findIndex((x) => x.id === beforeId) : -1;
+  if (at >= 0) gs.splice(at, 0, g); else gs.push(g);
+  settle(b);
+}

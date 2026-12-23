@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import { BLOCK_DEFS, PLAN_KEYS } from './meta';
 import { seedData } from './seed';
 import { addDays, splitKey } from './tasks';
-import type { BlockKey, CustomBlock, FileRef, GroupId, OpsData, Person, PlanKey, Rotation, Sector, TaskState } from './types';
+import type { BlockKey, CustomBlock, MatBlock, FileRef, GroupId, OpsData, Person, PlanKey, Rotation, Sector, TaskState } from './types';
 
 /**
  * The console's data. Every screen reads it through `useOps()` and changes it only through these
@@ -213,6 +213,21 @@ export class OpsStore {
         if (by) now.edited = { by, at };
       });
     });
+  }
+
+  /**
+   * Reorder a material list's lines or groups, saved straight away, apart from the rest of an edit in
+   * progress. Not an edit of the list's content ("last edited by" stays), but the printed packet now
+   * lists things in a different order, so it's marked out of date. A list marked final can't be reordered.
+   */
+  reorderMaterial(id: string, list: 'mainMat' | 'netMat', fn: (b: MatBlock) => void) {
+    const s = this.sector(id);
+    if (!s || s.blocks[list].final) return;
+    const before = JSON.stringify(s.blocks[list]);
+    const next = structuredClone(s.blocks[list]);
+    fn(next);
+    if (JSON.stringify(next) === before) return;
+    this.edit(id, (x) => { x.blocks[list] = next; });
   }
 
   /** Freeze a written block: no edits until someone unlocks it. Not a content change. */
