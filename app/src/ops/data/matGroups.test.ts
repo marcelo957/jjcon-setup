@@ -1,5 +1,5 @@
 import { blockState } from './content';
-import { addGroup, editSection, matSections, moveGroup, moveRow, removeGroup, renameGroup } from './matGroups';
+import { addGroup, editSection, matSections, moveGroup, moveRow, placeGroup, placeRow, removeGroup, renameGroup } from './matGroups';
 import type { Blocks, MatBlock } from './types';
 
 const row = (id: string, group?: string) => ({ id, item: `Item ${id}`, qty: 1, checked: false, ...(group ? { group } : {}) });
@@ -49,5 +49,53 @@ describe('Material list groups', () => {
     expect(blockState(blocks, 'mainMat')).toMatchObject({ empty: false, count: 1 });
     editSection(blocks.mainMat, 'g1', (rows) => { rows.splice(0, 1); });
     expect(blockState(blocks, 'mainMat').empty).toBe(true);
+  });
+});
+
+describe('Reordering material lines and groups', () => {
+  const grouped = () => {
+    const b = list();
+    addGroup(b, { id: 'g1', name: 'Mat Area' });
+    addGroup(b, { id: 'g2', name: 'Scoring' });
+    moveRow(b, 'b', 'g1'); moveRow(b, 'c', 'g2');
+    editSection(b, 'g1', (rows) => { rows.push(row('d')); });
+    return b; // list: a · Mat Area: b, d · Scoring: c
+  };
+
+  it('moves a line within its section, before another line or to the end', () => {
+    const b = list();
+    placeRow(b, 'c', null, 'a');
+    expect(b.rows.map((r) => r.id)).toEqual(['c', 'a', 'b']);
+    placeRow(b, 'c', null, null);
+    expect(b.rows.map((r) => r.id)).toEqual(['a', 'b', 'c']);
+    expect(b.groups).toBeUndefined();
+  });
+
+  it('moves a line into another group, out to the list, and keeps each section in order', () => {
+    const b = grouped();
+    placeRow(b, 'd', 'g2', 'c');
+    expect(ids(b)).toEqual([['', 'a'], ['Mat Area', 'b'], ['Scoring', 'dc']]);
+    placeRow(b, 'c', null, 'a');
+    expect(ids(b)).toEqual([['', 'ca'], ['Mat Area', 'b'], ['Scoring', 'd']]);
+    placeRow(b, 'a', 'g1', null);
+    expect(ids(b)).toEqual([['', 'c'], ['Mat Area', 'ba'], ['Scoring', 'd']]);
+  });
+
+  it('moves a whole group with its lines', () => {
+    const b = grouped();
+    placeGroup(b, 'g2', 'g1');
+    expect(ids(b)).toEqual([['', 'a'], ['Scoring', 'c'], ['Mat Area', 'bd']]);
+    expect(b.rows.map((r) => r.id)).toEqual(['a', 'c', 'b', 'd']);
+    placeGroup(b, 'g2', null);
+    expect(ids(b)).toEqual([['', 'a'], ['Mat Area', 'bd'], ['Scoring', 'c']]);
+  });
+
+  it('leaves a copy that lacks the line or group untouched', () => {
+    const b = grouped();
+    const before = JSON.stringify(b);
+    placeRow(b, 'zzz', 'g1', null);
+    placeRow(b, 'a', 'not-saved-yet', null);
+    placeGroup(b, 'not-saved-yet', null);
+    expect(JSON.stringify(b)).toBe(before);
   });
 });

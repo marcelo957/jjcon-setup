@@ -105,3 +105,31 @@ describe('sample floorplan PDFs', () => {
     expect(text.trimEnd().endsWith('%%EOF')).toBe(true);
   });
 });
+
+describe('Reordering a material list', () => {
+  it('saves the new order at once, marks the packet out of date, and leaves "last edited by" and status alone', async () => {
+    const { placeRow } = await import('./matGroups');
+    const { sectorStatus } = await import('./tasks');
+    const st = new OpsStore(localStorage, () => new Date('2026-12-20T10:00:00Z'));
+    st.unlockFinal('pod-jjc', 'mainMat', 'p-dandre'); // the demo has this list final
+    const before = st.sector('pod-jjc')!;
+    const [a, b] = before.blocks.mainMat.rows;
+    const edited = before.blocks.mainMat.edited;
+    const status = sectorStatus(before);
+    st.reorderMaterial('pod-jjc', 'mainMat', (m) => placeRow(m, b.id, null, a.id));
+    const after = st.sector('pod-jjc')!;
+    expect(after.blocks.mainMat.rows.slice(0, 2).map((r) => r.id)).toEqual([b.id, a.id]);
+    expect(after.blocks.mainMat.edited).toEqual(edited);
+    expect(after.contentChangedAt).toBe('2026-12-20T10:00:00.000Z');
+    expect(sectorStatus(after)).toBe(status);
+  });
+
+  it("doesn't reorder a list marked final", async () => {
+    const { placeRow } = await import('./matGroups');
+    const st = new OpsStore(localStorage);
+    expect(st.sector('pod-jjc')!.blocks.mainMat.final).toBeTruthy();
+    const ids = st.sector('pod-jjc')!.blocks.mainMat.rows.map((r) => r.id);
+    st.reorderMaterial('pod-jjc', 'mainMat', (m) => placeRow(m, ids[1], null, ids[0]));
+    expect(st.sector('pod-jjc')!.blocks.mainMat.rows.map((r) => r.id)).toEqual(ids);
+  });
+});
