@@ -51,7 +51,7 @@ export interface MatRow {
   id: string; item: string; qty: number; note?: string; checked: boolean;
   /** The material-list group it sits under (a MatGroup id). None: the list's own lines, shown first. */
   group?: string;
-  /** Packing: the box it's in, the pallet that box is on, the truck that pallet is on ("T Red"). Optional: empty means not assigned yet. */
+  /** Packing: the box it's in, the pallet that box is on, and the truck (a Truck id) that pallet is on. Optional: empty means not assigned yet. */
   box?: string;
   pallet?: string;
   truck?: string;
@@ -144,9 +144,18 @@ export interface Sector {
   tasks?: Record<string, TaskState>;
 }
 
+/**
+ * A hired truck, shared by every sector. Known first by its load order (T1, T2…); its colour and a
+ * note (company, plate) are added when it turns up. Lines point at the truck, so changing it here
+ * changes every line on it.
+ */
+export interface Truck { id: string; number: number; color?: string; note?: string }
+
 export interface OpsData {
   version: 1;
   people: Person[];
+  /** The event's trucks, in load order. */
+  trucks?: Truck[];
   sectors: Sector[];
   /** When task assignments last changed, shown on the Team page so a meeting knows it is current. */
   tasksUpdated?: { at: string; by: string };

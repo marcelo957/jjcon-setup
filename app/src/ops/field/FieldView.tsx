@@ -15,7 +15,7 @@ import type { MatRow, OpsData, Sector } from '../data/types';
 import { BuildTag, PageHead } from '../ui/bits';
 import { useCollapsed, useMatView } from '../ui/collapse';
 import { Dash, packingValue, TruckTag, ViewBySwitch } from '../ui/logistics';
-import { byLogistics } from '../data/logistics';
+import { byLogistics, findTruck } from '../data/logistics';
 import { PhonePdf } from '../ui/PdfViewer';
 
 /** Where load-in stands today, for the phone's header. */
@@ -238,6 +238,7 @@ function MaterialsTab({ s, owner, canCheck, personId }: { s: Sector; owner: stri
   const lists = fieldLists(s, owner);
   const { isCollapsed, toggle } = useCollapsed(personId);
   const [view, setView] = useMatView(personId);
+  const { trucks } = useOps();
   const isMat = (block: string) => block === 'mainMat' || block === 'netMat';
   const listOf = new Map(lists.filter((l) => isMat(l.block)).flatMap((l) => (l.rows ?? []).map((r) => [r.id, l.block] as const)));
   const lines = (block: string, rows: MatRow[]) => (
@@ -254,7 +255,7 @@ function MaterialsTab({ s, owner, canCheck, personId }: { s: Sector; owner: stri
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 13, marginTop: 3, color: 'var(--color-neutral-gray-300)' }}>
                 <span>Box <span className="mono">{packingValue(r, 'box')}</span></span>·
                 <span>Pallet <span className="mono">{packingValue(r, 'pallet')}</span></span>·
-                {r.truck ? <TruckTag name={r.truck} /> : <span>Truck <Dash /></span>}
+                {findTruck(trucks, r.truck) ? <TruckTag id={r.truck} /> : <span>Truck <Dash /></span>}
               </span>
             )}
           </span>
@@ -296,8 +297,8 @@ function MaterialsTab({ s, owner, canCheck, personId }: { s: Sector; owner: stri
       )}
       {listOf.size > 0 && <div style={{ marginBottom: 12 }}><ViewBySwitch big value={view} onChange={setView} /></div>}
       {/* By truck, pallet or box: what's on each, across both material lists; unassigned last. */}
-      {by && byLogistics(lists.filter((l) => isMat(l.block)).flatMap((l) => (l.rows ?? []).map((row) => ({ row }))), by).map((b) =>
-        heading(`${s.id}:by-${by}:${b.key ?? 'none'}`, by === 'truck' && b.key ? <TruckTag name={b.key} /> : b.name, b.lines.map((x) => x.row)))}
+      {by && byLogistics(lists.filter((l) => isMat(l.block)).flatMap((l) => (l.rows ?? []).map((row) => ({ row }))), by, trucks).map((b) =>
+        heading(`${s.id}:by-${by}:${b.key ?? 'none'}`, by === 'truck' && b.key ? <TruckTag id={b.key} /> : b.name, b.lines.map((x) => x.row)))}
       {lists.filter((l) => !by || !isMat(l.block)).map((l) => (
         <div key={l.block} style={{ marginBottom: 14 }}>
           <div className="overline" style={{ padding: '0 2px 8px' }}>{l.name}</div>

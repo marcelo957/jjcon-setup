@@ -65,6 +65,7 @@ export function Shell() {
             {me.canManagePeople && (
               <NavGroup label="Settings">
                 <NavItem to="/people" label={`People · ${data.people.filter((p) => p.active).length}`} icon="IconFilledAddressBook" match={(p) => p.startsWith('/people')} />
+                <NavItem to="/trucks" label={`Trucks · ${data.trucks?.length ?? 0}`} icon="IconFilledTruck" match={(p) => p.startsWith('/trucks')} />
               </NavGroup>
             )}
             <div className="ops-nav__foot">

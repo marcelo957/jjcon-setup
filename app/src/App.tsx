@@ -18,6 +18,7 @@ const TasksPage = lazy(() => import('./ops/screens/TasksPage').then((m) => ({ de
 const TeamPage = lazy(() => import('./ops/screens/TeamPage').then((m) => ({ default: m.TeamPage })));
 const PeoplePage = lazy(() => import('./ops/people/PeoplePage').then((m) => ({ default: m.PeoplePage })));
 const PersonPage = lazy(() => import('./ops/people/PersonPage').then((m) => ({ default: m.PersonPage })));
+const TrucksPage = lazy(() => import('./ops/screens/TrucksPage').then((m) => ({ default: m.TrucksPage })));
 const AdminOnly = lazy(() => import('./ops/AdminOnly').then((m) => ({ default: m.AdminOnly })));
 const FieldView = lazy(() => import('./ops/field/FieldView').then((m) => ({ default: m.FieldView })));
 const PrintPage = lazy(() => import('./ops/print/PrintPage').then((m) => ({ default: m.PrintPage })));
@@ -45,6 +46,7 @@ export function AppRoutes() {
         <Route path="/team" element={<TeamPage />} />
         <Route path="/people" element={<AdminOnly><PeoplePage /></AdminOnly>} />
         <Route path="/people/:id" element={<AdminOnly><PersonPage /></AdminOnly>} />
+        <Route path="/trucks" element={<AdminOnly><TrucksPage /></AdminOnly>} />
         <Route path="/sectors" element={<SectorIndex />} />
         <Route path="/sectors/new" element={<SectorForm mode="create" />} />
         <Route path="/sectors/:id" element={<SectorPage />} />

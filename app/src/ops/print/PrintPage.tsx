@@ -1,3 +1,4 @@
+import { logisticsLabel } from '../data/logistics';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -257,7 +258,7 @@ function Sheet({ s, data, page, n, total, onReady }: { s: Sector; data: OpsData;
                         <td style={{ ...td, fontSize: 15 }}>{r.item}{r.note && <span style={{ display: 'block', fontSize: 13 }}>{r.note}</span>}</td>
                         {page.qty && <td className="mono" style={{ ...td, textAlign: 'right', fontSize: 15 }}>{r.qty}</td>}
                         {page.packing && (['box', 'pallet', 'truck'] as const).map((f) => (
-                          <td key={f} className={f === 'truck' ? undefined : 'mono'} style={{ ...td, fontSize: 14, ...(f === 'box' ? { paddingLeft: 14 } : {}) }}>{r[f]?.trim() || '–'}</td>
+                          <td key={f} className={f === 'truck' ? undefined : 'mono'} style={{ ...td, fontSize: 14, ...(f === 'box' ? { paddingLeft: 14 } : {}) }}>{(f === 'truck' ? logisticsLabel('truck', r.truck, data.trucks) : r[f]?.trim()) || '–'}</td>
                         ))}
                         {page.qty && <td style={td} />}
                       </tr>

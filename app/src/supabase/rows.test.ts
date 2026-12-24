@@ -45,9 +45,13 @@ describe('app data as database rows', () => {
   it('keeps box, pallet and truck on material lines, and leaves them out when empty', () => {
     const d = seed();
     const r = d.sectors.find((x) => x.id === 'customer')!.blocks.mainMat.rows[0];
-    Object.assign(r, { box: '12', pallet: '3', truck: 'T Red' });
-    const back = fromRows(toRows(d));
-    expect(back.sectors.find((x) => x.id === 'customer')!.blocks.mainMat.rows[0]).toMatchObject({ box: '12', pallet: '3', truck: 'T Red' });
+    d.trucks = [{ id: 'tr-1', number: 1, color: 'Red', note: 'Plate ABC' }, { id: 'tr-2', number: 2 }];
+    Object.assign(r, { box: '12', pallet: '3', truck: 'tr-1' });
+    const rows = toRows(d);
+    expect(rows.trucks).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'tr-2', number: 2, color: null, note: null })]));
+    const back = fromRows(rows);
+    expect(back.trucks).toEqual(d.trucks);
+    expect(back.sectors.find((x) => x.id === 'customer')!.blocks.mainMat.rows[0]).toMatchObject({ box: '12', pallet: '3', truck: 'tr-1' });
     expect(norm(back)).toEqual(norm(d));
   });
 
