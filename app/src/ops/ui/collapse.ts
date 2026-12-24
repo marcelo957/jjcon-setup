@@ -27,3 +27,18 @@ export function useCollapsed(personId: string) {
   }, [personId]);
   return { isCollapsed: (key: string) => closed.has(key), toggle };
 }
+
+export type MatView = 'items' | 'truck' | 'pallet' | 'box';
+
+/** How a person looks at material lists (by item, or by truck, pallet or box), remembered on this device for them. */
+export function useMatView(personId: string): [MatView, (v: MatView) => void] {
+  const key = `jjcon.matview.${personId}`;
+  const [view, setView] = useState<MatView>(() => {
+    try { const v = localStorage.getItem(key); return v === 'truck' || v === 'pallet' || v === 'box' ? v : 'items'; } catch { return 'items'; }
+  });
+  const set = useCallback((v: MatView) => {
+    setView(v);
+    try { localStorage.setItem(key, v); } catch { /* still works for this visit */ }
+  }, [key]);
+  return [view, set];
+}

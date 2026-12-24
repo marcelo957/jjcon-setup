@@ -49,8 +49,12 @@ export interface PlanSlot {
 
 export interface MatRow {
   id: string; item: string; qty: number; note?: string; checked: boolean;
-  /** The material-list group it sits under (a MatGroup id). None: the ungrouped lines, shown last. */
+  /** The material-list group it sits under (a MatGroup id). None: the list's own lines, shown first. */
   group?: string;
+  /** Packing: the box it's in, the pallet that box is on, the truck that pallet is on ("T Red"). Optional: empty means not assigned yet. */
+  box?: string;
+  pallet?: string;
+  truck?: string;
 }
 
 /** A named section of a material list, e.g. "Scoring Table". Optional: a list without groups is flat. */

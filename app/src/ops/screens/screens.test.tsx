@@ -309,6 +309,59 @@ describe('Sector page', () => {
     expect(opsStore().sector('goodie-booth')!.blocks.mainMat.rows[0].id).toBe(b.id);
   });
 
+  it('shows material lists as a table with ITEM · QTY · BOX · PALLET · TRUCK, and can show them by truck', async () => {
+    opsStore().saveSector('customer', (x) => {
+      const [a, b] = x.blocks.mainMat.rows;
+      Object.assign(a, { box: '12', pallet: '3', truck: 'T Red' });
+      Object.assign(b, { truck: 'T Blue' });
+    });
+    const user = await renderAs('admin', '/sectors/customer');
+    const card = document.getElementById('material')!;
+    expect(within(card).getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean).slice(0, 5)).toEqual(['Item', 'Qty', 'Box', 'Pallet', 'Truck']);
+    expect(within(card).getAllByLabelText('Not assigned yet').length).toBeGreaterThan(0);
+    await user.click(within(card).getByRole('button', { name: 'Truck' }));
+    const heads = within(card).getAllByRole('button', { expanded: true }).map((b) => b.textContent);
+    expect(heads[0]).toMatch(/^T Red/);
+    expect(heads[1]).toMatch(/^T Blue/);
+    expect(heads.at(-1)).toMatch(/^Not assigned yet/);
+    // Ticking works in this view too
+    const first = opsStore().sector('customer')!.blocks.mainMat.rows[0];
+    await user.click(within(card).getByRole('checkbox', { name: `Confirm ${first.item}` }));
+    expect(opsStore().sector('customer')!.blocks.mainMat.rows[0].checked).toBe(!first.checked);
+    expect(localStorage.getItem('jjcon.matview.p-marcelo')).toBe('truck');
+  });
+
+  it('fills box, pallet or truck on several lines at once, without counting as an edit of the list', async () => {
+    const user = await renderAs('admin', '/sectors/goodie-booth?edit=1');
+    const before = opsStore().sector('goodie-booth')!.blocks.mainMat;
+    const [a, b] = before.rows;
+    await user.click(screen.getByRole('checkbox', { name: `Select ${a.item}` }));
+    await user.click(screen.getByRole('checkbox', { name: `Select ${b.item}` }));
+    const bar = screen.getAllByRole('group', { name: 'Apply box, pallet or truck to selected lines' })[0];
+    expect(within(bar).getByText('2 selected')).toBeInTheDocument();
+    await user.type(within(bar).getByRole('textbox', { name: 'Box for selected' }), '12');
+    await user.selectOptions(within(bar).getByRole('combobox', { name: 'Truck for selected' }), 'T Blue');
+    await user.click(within(bar).getByRole('button', { name: 'Apply to selected' }));
+    await user.type(screen.getByRole('textbox', { name: `Pallet for ${a.item}` }), '4');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const after = opsStore().sector('goodie-booth')!.blocks.mainMat;
+    expect(after.rows[0]).toMatchObject({ box: '12', truck: 'T Blue', pallet: '4' });
+    expect(after.rows[1]).toMatchObject({ box: '12', truck: 'T Blue' });
+    expect(after.rows[1].pallet).toBeUndefined();
+    expect(after.rows.slice(2).every((r) => !r.box && !r.truck)).toBe(true);
+    expect(after.edited).toEqual(before.edited);
+  });
+
+  it('lets packing be filled in on a list marked final, and nothing else', async () => {
+    const user = await renderAs('admin', '/sectors/pod-jjc?edit=1');
+    const m = opsStore().sector('pod-jjc')!.blocks.mainMat;
+    expect(m.final).toBeTruthy();
+    await user.type(screen.getByRole('textbox', { name: `Box for ${m.rows[0].item}` }), '7');
+    expect(screen.queryByRole('textbox', { name: 'Item 1' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(opsStore().sector('pod-jjc')!.blocks.mainMat.rows[0].box).toBe('7');
+  });
+
   it('shows the missing-PDF notice for a required plan with no file', async () => {
     await renderAs('admin', '/sectors/store?plan=D');
     expect(screen.getByText('No PDF uploaded · Power Drops & Extension Cords')).toBeInTheDocument();

@@ -142,3 +142,16 @@ describe('Material list groups in the packet', () => {
     expect(pages.flat().filter((r) => !r.group)).toHaveLength(20);
   });
 });
+
+describe('Packing columns in the packet', () => {
+  it('prints box, pallet and truck on material list pages only', () => {
+    const s = sector('bagline');
+    s.blocks.mainMat.on = true;
+    s.blocks.mainMat.rows = [{ id: 'r1', item: 'Folding table', qty: 2, checked: false, box: '12', pallet: '3', truck: 'T Red' }, { id: 'r2', item: 'Chairs', qty: 8, checked: false }];
+    const pages = packetPages(s, 'Diego');
+    const mat = pages.find((p) => p.kind === 'rows' && p.sheet === 'Material list')!;
+    expect(mat).toMatchObject({ packing: true, sign: true, rows: expect.arrayContaining([expect.objectContaining({ item: 'Folding table', box: '12', pallet: '3', truck: 'T Red' })]) });
+    const list = pages.find((p) => p.kind === 'rows' && p.sheet === 'Bag contents')!;
+    expect(list).not.toHaveProperty('packing');
+  });
+});

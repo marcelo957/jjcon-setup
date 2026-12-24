@@ -42,6 +42,15 @@ describe('app data as database rows', () => {
     expect(norm(back)).toEqual(norm(d));
   });
 
+  it('keeps box, pallet and truck on material lines, and leaves them out when empty', () => {
+    const d = seed();
+    const r = d.sectors.find((x) => x.id === 'customer')!.blocks.mainMat.rows[0];
+    Object.assign(r, { box: '12', pallet: '3', truck: 'T Red' });
+    const back = fromRows(toRows(d));
+    expect(back.sectors.find((x) => x.id === 'customer')!.blocks.mainMat.rows[0]).toMatchObject({ box: '12', pallet: '3', truck: 'T Red' });
+    expect(norm(back)).toEqual(norm(d));
+  });
+
   it('writes only the rows that changed, and deletes the ones that went', () => {
     const before = seed();
     const after = structuredClone(before);

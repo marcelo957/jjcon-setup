@@ -48,7 +48,8 @@ export function toRows(d: OpsData): Tables {
   }));
 
   const items = (block: string, rows: MatRow[]) => rows.forEach((r, i) =>
-    t.material_items.push({ id: r.id, block_id: block, position: i, item: r.item ?? '', quantity: r.qty, note: n(r.note), arrived: r.checked, group_id: n(r.group) }));
+    t.material_items.push({ id: r.id, block_id: block, position: i, item: r.item ?? '', quantity: r.qty, note: n(r.note), arrived: r.checked, group_id: n(r.group),
+      box: n(r.box), pallet: n(r.pallet), truck: n(r.truck) }));
   const steps = (block: string, list: Step[]) => list.forEach((st, i) =>
     t.steps.push({ id: st.id, block_id: block, position: i, text: st.text ?? '', finished: st.done }));
 
@@ -141,7 +142,10 @@ export function fromRows(t: Tables): OpsData {
 
   const mat = (r: Row): MatRow => ({
     id: r.id as string, item: r.item as string, qty: Number(r.quantity), ...(str(r.note) ? { note: r.note as string } : {}), checked: !!r.arrived,
-    ...(str(r.group_id) ? { group: r.group_id as string } : {})
+    ...(str(r.group_id) ? { group: r.group_id as string } : {}),
+    ...(str(r.box) ? { box: r.box as string } : {}),
+    ...(str(r.pallet) ? { pallet: r.pallet as string } : {}),
+    ...(str(r.truck) ? { truck: r.truck as string } : {})
   });
   const groupsOf = group(t.material_groups ?? []);
   /** A material list with its groups, if it has any; a list without groups stays flat. */
