@@ -42,11 +42,13 @@ Run these in order, once each, in Supabase → **SQL Editor** → **New query** 
    Run it after the app update that stopped using it. 11 and 12 aren't needed after this.
 11. `15_material_groups.sql` — optional named groups within material lists ("Mat Area", "Scoring
     Table"…). Lines in no group stay as they are. Run it before the app update with groups goes live.
-12. `functions/invite/index.ts` — step 4b, the **invite** Edge Function the People page calls to
+12. `16_material_logistics.sql` — box, pallet and truck on each material line (optional; empty means
+    not assigned yet). Run it before the app update with those columns goes live.
+13. `functions/invite/index.ts` — step 4b, the **invite** Edge Function the People page calls to
    send (or re-send) an invitation. Deploy it in Supabase → Edge Functions → Deploy a new function
    → Via Editor, named `invite`, with "Verify JWT" left on. Only an active admin can use it; it
    replaces an unused invitation but never touches a login that has been used.
-13. `email/invite.html` and `email/reset-password.html` — the wording for Supabase's "Invite user" and
+14. `email/invite.html` and `email/reset-password.html` — the wording for Supabase's "Invite user" and
    "Reset password" email templates (Authentication → Emails). Use them: their link opens the app's page,
    which uses the one-time link only when the person presses Continue. Supabase's default link is used up
    by whatever opens it first, so an email scanner checking links makes it "expired" before the person

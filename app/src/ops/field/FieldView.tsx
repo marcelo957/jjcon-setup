@@ -13,7 +13,9 @@ import { opsStore, useOps } from '../data/store';
 import { dayDiff, sectorStatus, toIsoDay } from '../data/tasks';
 import type { MatRow, OpsData, Sector } from '../data/types';
 import { BuildTag, PageHead } from '../ui/bits';
-import { useCollapsed } from '../ui/collapse';
+import { useCollapsed, useMatView } from '../ui/collapse';
+import { Dash, packingValue, TruckTag, ViewBySwitch } from '../ui/logistics';
+import { byLogistics } from '../data/logistics';
 import { PhonePdf } from '../ui/PdfViewer';
 
 /** Where load-in stands today, for the phone's header. */
@@ -235,6 +237,9 @@ function FloorplanTab({ s, owner, params, setParams }: { s: Sector; owner: strin
 function MaterialsTab({ s, owner, canCheck, personId }: { s: Sector; owner: string; canCheck: boolean; personId: string }) {
   const lists = fieldLists(s, owner);
   const { isCollapsed, toggle } = useCollapsed(personId);
+  const [view, setView] = useMatView(personId);
+  const isMat = (block: string) => block === 'mainMat' || block === 'netMat';
+  const listOf = new Map(lists.filter((l) => isMat(l.block)).flatMap((l) => (l.rows ?? []).map((r) => [r.id, l.block] as const)));
   const lines = (block: string, rows: MatRow[]) => (
     <div className="field-card" style={{ padding: 0, overflow: 'hidden' }}>
       {rows.map((r) => (
@@ -244,12 +249,36 @@ function MaterialsTab({ s, owner, canCheck, personId }: { s: Sector; owner: stri
           <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
             <span style={{ display: 'block', fontSize: 16, lineHeight: '22px' }}>{r.item}</span>
             {r.note && <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>{r.note}</span>}
+            {/* Packing details: reference, kept small under the name. A dash is "not assigned yet". */}
+            {isMat(block) && (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 13, marginTop: 3, color: 'var(--color-neutral-gray-300)' }}>
+                <span>Box <span className="mono">{packingValue(r, 'box')}</span></span>·
+                <span>Pallet <span className="mono">{packingValue(r, 'pallet')}</span></span>·
+                {r.truck ? <TruckTag name={r.truck} /> : <span>Truck <Dash /></span>}
+              </span>
+            )}
           </span>
           <span className="mono" style={{ fontSize: 18, minWidth: 34, textAlign: 'right' }}>{r.qty}</span>
         </button>
       ))}
     </div>
   );
+  const heading = (key: string, label: ReactNode, rows: MatRow[]) => {
+    const closed = isCollapsed(key);
+    const done = rows.filter((r) => r.checked).length;
+    return (
+      <div key={key} style={{ marginBottom: 10 }}>
+        <button type="button" aria-expanded={!closed} onClick={() => toggle(key)}
+          style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, padding: '6px 4px', border: 0, background: 'transparent', cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)' }}>
+          <Icon fa={closed ? 'angle-right' : 'angle-down'} size={14} style={{ color: 'var(--icon-tertiary)' }} />
+          <span style={{ flex: 1, minWidth: 0, fontFamily: "'Roboto Condensed', sans-serif", fontSize: 17 }}>{label}</span>
+          <span className="mono muted" style={{ fontSize: 14 }}>{rows.length ? `${done} / ${rows.length}` : 'Empty'}</span>
+        </button>
+        {!closed && rows.length > 0 && lines(listOf.get(rows[0].id) ?? '', rows)}
+      </div>
+    );
+  };
+  const by = view === 'items' ? null : view;
   const rows = lists.flatMap((l) => l.rows ?? []);
   const done = rows.filter((r) => r.checked).length;
   return (
@@ -265,26 +294,17 @@ function MaterialsTab({ s, owner, canCheck, personId }: { s: Sector; owner: stri
           </div>
         </div>
       )}
-      {lists.map((l) => (
+      {listOf.size > 0 && <div style={{ marginBottom: 12 }}><ViewBySwitch big value={view} onChange={setView} /></div>}
+      {/* By truck, pallet or box: what's on each, across both material lists; unassigned last. */}
+      {by && byLogistics(lists.filter((l) => isMat(l.block)).flatMap((l) => (l.rows ?? []).map((row) => ({ row }))), by).map((b) =>
+        heading(`${s.id}:by-${by}:${b.key ?? 'none'}`, by === 'truck' && b.key ? <TruckTag name={b.key} /> : b.name, b.lines.map((x) => x.row)))}
+      {lists.filter((l) => !by || !isMat(l.block)).map((l) => (
         <div key={l.block} style={{ marginBottom: 14 }}>
           <div className="overline" style={{ padding: '0 2px 8px' }}>{l.name}</div>
           {l.rows ? (l.sections ? l.sections.map((sec) => {
             // The list's own lines come first; each group below collapses for the person on this phone only.
             if (!sec.id) return sec.rows.length ? <div key="list" style={{ marginBottom: 10 }}>{lines(l.block, sec.rows)}</div> : null;
-            const key = `${s.id}:${l.block}:${sec.id}`;
-            const closed = isCollapsed(key);
-            const done = sec.rows.filter((r) => r.checked).length;
-            return (
-              <div key={key} style={{ marginBottom: 10 }}>
-                <button type="button" aria-expanded={!closed} onClick={() => toggle(key)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, padding: '6px 4px', border: 0, background: 'transparent', cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)' }}>
-                  <Icon fa={closed ? 'angle-right' : 'angle-down'} size={14} style={{ color: 'var(--icon-tertiary)' }} />
-                  <span style={{ flex: 1, minWidth: 0, fontFamily: "'Roboto Condensed', sans-serif", fontSize: 17 }}>{sec.name.trim() || 'Untitled group'}</span>
-                  <span className="mono muted" style={{ fontSize: 14 }}>{sec.rows.length ? `${done} / ${sec.rows.length}` : 'Empty'}</span>
-                </button>
-                {!closed && sec.rows.length > 0 && lines(l.block, sec.rows)}
-              </div>
-            );
+            return heading(`${s.id}:${l.block}:${sec.id}`, sec.name.trim() || 'Untitled group', sec.rows);
           }) : lines(l.block, l.rows)) : <FieldNotice n={l.notice!} warn />}
           {l.foot && <div className="muted" style={{ fontSize: 13, padding: '6px 2px 0' }}>{l.foot}</div>}
         </div>

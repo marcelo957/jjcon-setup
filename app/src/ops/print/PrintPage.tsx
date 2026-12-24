@@ -241,13 +241,14 @@ function Sheet({ s, data, page, n, total, onReady }: { s: Sector; data: OpsData;
                     <tr>
                       <th style={th(34)}>OK</th>
                       <th style={th()}>{page.qty ? 'Item' : 'Photo · what to match'}</th>
-                      {page.qty && <th style={{ ...th(74), textAlign: 'right' }}>Qty sent</th>}
-                      {page.qty && <th style={th(110)}>Qty received</th>}
+                      {page.qty && <th style={{ ...th(page.packing ? 50 : 74), textAlign: 'right' }}>{page.packing ? 'Qty' : 'Qty sent'}</th>}
+                      {page.packing && <><th style={{ ...th(56), paddingLeft: 14 }}>Box</th><th style={th(60)}>Pallet</th><th style={th(78)}>Truck</th></>}
+                      {page.qty && <th style={th(page.packing ? 92 : 110)}>Qty received</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {page.rows.map((r, i) => r.group ? (
-                      <tr key={i}><td colSpan={page.qty ? 4 : 2} style={r.sub
+                      <tr key={i}><td colSpan={page.packing ? 7 : page.qty ? 4 : 2} style={r.sub
                         ? { fontFamily: "'Roboto Condensed', sans-serif", fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', borderBottom: `1px solid ${ink}`, padding: '10px 8px 3px 16px' }
                         : { fontFamily: "'Roboto Condensed', sans-serif", fontSize: 15, fontWeight: 700, borderBottom: `1.5px solid ${ink}`, padding: '12px 8px 4px' }}>{r.item}</td></tr>
                     ) : (
@@ -255,6 +256,9 @@ function Sheet({ s, data, page, n, total, onReady }: { s: Sector; data: OpsData;
                         <td style={td}><span style={{ display: 'block', width: 17, height: 17, border: `1.5px solid ${ink}` }} /></td>
                         <td style={{ ...td, fontSize: 15 }}>{r.item}{r.note && <span style={{ display: 'block', fontSize: 13 }}>{r.note}</span>}</td>
                         {page.qty && <td className="mono" style={{ ...td, textAlign: 'right', fontSize: 15 }}>{r.qty}</td>}
+                        {page.packing && (['box', 'pallet', 'truck'] as const).map((f) => (
+                          <td key={f} className={f === 'truck' ? undefined : 'mono'} style={{ ...td, fontSize: 14, ...(f === 'box' ? { paddingLeft: 14 } : {}) }}>{r[f]?.trim() || '–'}</td>
+                        ))}
                         {page.qty && <td style={td} />}
                       </tr>
                     ))}

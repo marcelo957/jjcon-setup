@@ -11,7 +11,9 @@ import { plural } from '../data/tasks';
 import { discardPdf, storePdf, type FileWhere } from '../files/fileStore';
 import { countPages } from '../files/pdf';
 import { Modal, UploadChip } from '../ui/bits';
-import { useCollapsed } from '../ui/collapse';
+import { useCollapsed, useMatView } from '../ui/collapse';
+import { BulkPacking, packingValue, PackingInputs, setPacking, TruckTag, ViewBySwitch } from '../ui/logistics';
+import { byLogistics, LOGISTICS, type LogisticsField } from '../data/logistics';
 import { PdfThumb, PdfViewer, type PdfView } from '../ui/PdfViewer';
 
 export interface CardProps {
@@ -286,6 +288,9 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
   const rows = groups.flatMap((g) => g.rows);
   const done = rows.filter((r) => r.checked).length;
   const { isCollapsed, toggle } = useCollapsed(meId);
+  const [view, setView] = useMatView(meId);
+  const by = !editing && view !== 'items' ? view : null;
+  const listOf = new Map(groups.flatMap((g) => g.rows.map((r) => [r.id, g.key] as const)));
   return (
     <Card id="material">
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
@@ -300,7 +305,18 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
           <div style={{ height: '100%', width: `${Math.round(done / rows.length * 100)}%`, background: done === rows.length ? 'var(--feedback-success-text)' : 'var(--brand-primary)' }} />
         </div>
       )}
-      {groups.map((g) => {
+      {!editing && rows.length > 0 && <div style={{ marginBottom: 12 }}><ViewBySwitch value={view} onChange={setView} /></div>}
+      {/* By truck, pallet or box: every line of both lists under what it's packed on, unassigned last. */}
+      {by && byLogistics(groups.flatMap((g) => g.rows.map((row) => ({ row }))), by).map((bucket) => {
+        const key = `${s.id}:by-${by}:${bucket.key ?? 'none'}`;
+        const sec = { id: key, name: bucket.name, rows: bucket.lines.map((l) => l.row) };
+        return (
+          <GroupSection key={key} sec={sec} collapsed={isCollapsed(key)} toggle={() => toggle(key)} label={by === 'truck' && bucket.key ? <TruckTag name={bucket.key} /> : undefined}>
+            <MatTable logistics rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(listOf.get(id)!, id)} />
+          </GroupSection>
+        );
+      })}
+      {!by && groups.map((g) => {
         const locked = !!s.blocks[g.key].final;
         return (
           <div key={g.key} style={{ marginBottom: 14 }}>
@@ -310,20 +326,20 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
               ? <GroupedRowsEditor block={s.blocks[g.key]} change={(fn) => change((d) => { fn(d.blocks[g.key]); })}
                   // A new order is saved for everyone at once; the rest of the edit waits for Save changes.
                   reorder={(fn) => { change((d) => { fn(d.blocks[g.key]); }); opsStore().reorderMaterial(s.id, g.key, fn); }} />
+              : editing && locked ? <><Locked /><PackingEditor block={s.blocks[g.key]} change={(fn) => change((d) => { fn(d.blocks[g.key]); })} /></>
               : <>
-                  {editing && locked && <Locked />}
                   {isGrouped(s.blocks[g.key])
                     ? matSections(s.blocks[g.key]).map((sec) => {
                         // The list's own lines come first, straight under its heading; the groups follow.
-                        if (!sec.id) return sec.rows.length ? <MatTable key="list" rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} /> : null;
+                        if (!sec.id) return sec.rows.length ? <MatTable logistics key="list" rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} /> : null;
                         const key = `${s.id}:${g.key}:${sec.id}`;
                         return (
                           <GroupSection key={key} sec={sec} collapsed={isCollapsed(key)} toggle={() => toggle(key)}>
-                            <MatTable rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} />
+                            <MatTable logistics rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} />
                           </GroupSection>
                         );
                       })
-                    : g.rows.length ? <MatTable rows={g.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} />
+                    : g.rows.length ? <MatTable logistics rows={g.rows} canCheck={canCheck} toggle={(id) => toggleRow(g.key, id)} />
                     : <div className="muted" style={{ fontSize: 13, padding: '8px 6px' }}>{emptyText('material list', ownerName)}</div>}
                 </>}
           </div>
@@ -335,9 +351,9 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
 }
 
 /** A group's heading, with its own count of lines checked; it collapses for the person viewing only. */
-function GroupSection({ sec, collapsed, toggle, children }: { sec: MatSection; collapsed: boolean; toggle: () => void; children: ReactNode }) {
+function GroupSection({ sec, collapsed, toggle, children, label }: { sec: MatSection; collapsed: boolean; toggle: () => void; children: ReactNode; label?: ReactNode }) {
   const done = sec.rows.filter((r) => r.checked).length;
-  const name = sec.name.trim() || 'Untitled group';
+  const name = label ?? (sec.name.trim() || 'Untitled group');
   return (
     <div style={{ marginTop: 8 }}>
       <button type="button" aria-expanded={!collapsed} onClick={toggle}
@@ -392,6 +408,8 @@ function GroupedRowsEditor({ block, change, reorder }: { block: MatBlock; change
   const [drag, setDrag] = useState<{ kind: 'row' | 'group'; id: string } | null>(null);
   const [over, setOver] = useState<{ section: string | null; before: string | null } | null>(null);
   const [overGroup, setOverGroup] = useState<string | null | undefined>(undefined);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const packing = { selected, flip: (id: string) => setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; }) };
   const boxes = useRef(new Map<string, HTMLDivElement>());
   const groups = block.groups ?? [];
   const sections = matSections(block);
@@ -480,7 +498,9 @@ function GroupedRowsEditor({ block, change, reorder }: { block: MatBlock; change
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <RowsEditor rows={own.rows} onChange={(fn) => change((b) => editSection(b, null, fn))} drag={rowDrag(null)}
+      <BulkPacking count={selected.size} clear={() => setSelected(new Set())}
+        apply={(v) => { change((b) => b.rows.forEach((r) => { if (selected.has(r.id)) Object.entries(v).forEach(([f, x]) => setPacking(r, f as LogisticsField, x!)); })); setSelected(new Set()); }} />
+      <RowsEditor rows={own.rows} onChange={(fn) => change((b) => editSection(b, null, fn))} drag={rowDrag(null)} packing={packing}
         {...(groups.length ? { groups, current: null, onMove: moveTo } : {})} />
       {groups.map((grp, i) => {
         const sec = sections.find((x) => x.id === grp.id)!;
@@ -526,7 +546,7 @@ function GroupedRowsEditor({ block, change, reorder }: { block: MatBlock; change
                   <Button size="small" variant="neutral" ghost onClick={() => setRemoving(null)}>Cancel</Button>
                 </div>
               )}
-              <RowsEditor rows={sec.rows} onChange={(fn) => change((b) => editSection(b, grp.id, fn))} groups={groups} current={grp.id} onMove={moveTo} drag={rowDrag(grp.id)} />
+              <RowsEditor rows={sec.rows} onChange={(fn) => change((b) => editSection(b, grp.id, fn))} groups={groups} current={grp.id} onMove={moveTo} drag={rowDrag(grp.id)} packing={packing} />
             </div>
           </Fragment>
         );
@@ -537,16 +557,35 @@ function GroupedRowsEditor({ block, change, reorder }: { block: MatBlock; change
   );
 }
 
-function MatTable({ rows, canCheck, toggle }: { rows: MatRow[]; canCheck: boolean; toggle: (id: string) => void }) {
+const th = (w?: number, right?: boolean) => ({ padding: '6px', width: w, textAlign: right ? 'right' as const : 'left' as const, font: 'var(--ib-text-overline)', letterSpacing: 1, textTransform: 'uppercase' as const, color: 'var(--text-secondary)', fontWeight: 400, borderBottom: '1px solid var(--border-divider)' });
+
+/** Lines with a tick; material lists add the ITEM · QTY · BOX · PALLET · TRUCK header and columns. */
+function MatTable({ rows, canCheck, toggle, logistics }: { rows: MatRow[]; canCheck: boolean; toggle: (id: string) => void; logistics?: boolean }) {
   if (!rows.length) return <div className="muted" style={{ fontSize: 13, padding: '10px 6px' }}>No rows yet.</div>;
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      {logistics && (
+        <thead>
+          <tr>
+            <th style={th(30)} aria-label="Confirmed" />
+            <th style={th()}>Item</th>
+            <th style={th(56, true)}>Qty</th>
+            <th style={{ ...th(76), paddingLeft: 18 }}>Box</th>
+            <th style={th(76)}>Pallet</th>
+            <th style={th(104)}>Truck</th>
+            <th style={th(92)} aria-label="On site" />
+          </tr>
+        </thead>
+      )}
       <tbody>
         {rows.map((r) => (
           <tr key={r.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
             <td style={{ padding: '8px 6px', width: 30, verticalAlign: 'top' }}><CheckBox on={r.checked} label={`Confirm ${r.item}`} onClick={() => toggle(r.id)} disabled={!canCheck} /></td>
             <td style={{ padding: '8px 6px', fontSize: 14, verticalAlign: 'top' }}>{r.item}{r.note && <span className="muted" style={{ display: 'block', fontSize: 12 }}>{r.note}</span>}</td>
             <td className="mono" style={{ padding: '8px 6px', width: 56, textAlign: 'right', fontSize: 15, verticalAlign: 'top' }}>{r.qty}</td>
+            {logistics && LOGISTICS.map((f) => (
+              <td key={f.key} className={f.key === 'truck' ? undefined : 'mono'} style={{ padding: '8px 6px', paddingLeft: f.key === 'box' ? 18 : 6, fontSize: 14, verticalAlign: 'top' }}>{packingValue(r, f.key)}</td>
+            ))}
             <td style={{ padding: '8px 6px', width: 92, textAlign: 'right', verticalAlign: 'top', whiteSpace: 'nowrap' }}>
               <span style={{ font: 'var(--ib-text-overline)', letterSpacing: 1, textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 8px', borderRadius: 999, background: r.checked ? 'var(--feedback-success-text)' : 'var(--color-neutral-surface-500)', color: r.checked ? '#fff' : 'var(--text-secondary)' }}>
                 <Icon fa={r.checked ? 'circle-check' : 'circle'} size={9} />{r.checked ? 'In place' : 'Pending'}
@@ -559,14 +598,91 @@ function MatTable({ rows, canCheck, toggle }: { rows: MatRow[]; canCheck: boolea
   );
 }
 
-function RowsEditor({ rows, onChange, itemLabel = 'Item', groups, current, onMove, drag }: {
+/**
+ * A final material list in edit mode: its lines can't change, but box, pallet and truck can still be
+ * filled in, one line at a time or several at once.
+ */
+function PackingEditor({ block, change }: { block: MatBlock; change: (fn: (b: MatBlock) => void) => void }) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const flip = (id: string) => setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <div>
+      <BulkPacking count={selected.size} clear={() => setSelected(new Set())}
+        apply={(v) => { change((b) => b.rows.forEach((r) => { if (selected.has(r.id)) Object.entries(v).forEach(([f, x]) => setPacking(r, f as LogisticsField, x!)); })); setSelected(new Set()); }} />
+      {matSections(block).map((sec) => (sec.rows.length || sec.id) ? (
+        <div key={sec.id ?? 'list'} style={{ marginTop: 8 }}>
+          {sec.id && <div style={{ fontFamily: "'Roboto Condensed', sans-serif", fontSize: 15, padding: '6px 0' }}>{sec.name.trim() || 'Untitled group'}</div>}
+          <div style={{ display: 'grid', gridTemplateColumns: `${PACK_GRID}`, gap: 8, alignItems: 'center' }}>
+            <span /><span style={th()}>Item</span><span style={th(undefined, true)}>Qty</span><span style={th()}>Box</span><span style={th()}>Pallet</span><span style={th()}>Truck</span>
+            {sec.rows.map((r) => (
+              <Fragment key={r.id}>
+                <input type="checkbox" aria-label={`Select ${r.item}`} checked={selected.has(r.id)} onChange={() => flip(r.id)} />
+                <span style={{ fontSize: 14 }}>{r.item}{r.note && <span className="muted" style={{ display: 'block', fontSize: 12 }}>{r.note}</span>}</span>
+                <span className="mono" style={{ textAlign: 'right' }}>{r.qty}</span>
+                <PackingInputs row={r} name={r.item} set={(f, v) => change((b) => { const x = b.rows.find((y) => y.id === r.id); if (x) setPacking(x, f, v); })} />
+              </Fragment>
+            ))}
+          </div>
+        </div>
+      ) : null)}
+    </div>
+  );
+}
+const PACK_GRID = '20px minmax(160px, 2fr) 48px 80px 80px 130px';
+
+function RowsEditor({ rows, onChange, itemLabel = 'Item', groups, current, onMove, drag, packing }: {
   rows: MatRow[]; onChange: (fn: (rows: MatRow[]) => void) => void; itemLabel?: string;
   /** With groups: a "move to group" choice on each line. */
   groups?: MatGroup[]; current?: string | null; onMove?: (rowId: string, to: string | null) => void;
   /** Material lists: a grip on each line to drag it into place. */
   drag?: RowDrag;
+  /** Material lists: ITEM · QTY · BOX · PALLET · TRUCK columns under a header, and a box to select each line. */
+  packing?: { selected: Set<string>; flip: (id: string) => void };
 }) {
   const els = useRef(new Map<string, HTMLDivElement>());
+  if (packing) {
+    const cols = `24px 20px minmax(140px, 2fr) 60px 70px 70px 118px minmax(100px, 1.2fr)${groups && onMove ? ' 140px' : ''} 32px`;
+    const head = (t: string, right?: boolean) => <span style={th(undefined, right)}>{t}</span>;
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', padding: '8px 0' }} onDragOver={drag?.overEnd} onDrop={drag?.drop}>
+        {rows.length > 0 && (
+          <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: cols, gap: 8, marginBottom: 6 }}>
+            <span /><span />{head('Item')}{head('Qty', true)}{head('Box')}{head('Pallet')}{head('Truck')}{head('Note')}{groups && onMove ? head('Group') : null}<span />
+          </div>
+        )}
+        {rows.map((r, i) => {
+          const name = r.item || `row ${i + 1}`;
+          return (
+            <Fragment key={r.id}>
+              {drag?.marker === r.id && <DropLine />}
+              <div ref={(el) => { if (el) els.current.set(r.id, el); else els.current.delete(r.id); }}
+                onDragOver={drag ? (e) => drag.overRow(r.id, e) : undefined}
+                style={{ display: 'grid', gridTemplateColumns: cols, gap: 8, alignItems: 'center', paddingBottom: 6, opacity: drag?.dragging === r.id ? 0.4 : 1 }}>
+                {drag ? <DragHandle label={`Move ${name}`} dataId={r.id} onDragStart={(e) => drag.start(r.id, e, els.current.get(r.id) ?? null)} onDragEnd={drag.end} onKeyDown={(e) => drag.key(r.id, e)} /> : <span />}
+                <input type="checkbox" aria-label={`Select ${name}`} checked={packing.selected.has(r.id)} onChange={() => packing.flip(r.id)} />
+                <input className="input input--sm" style={{ minWidth: 0 }} aria-label={`${itemLabel} ${i + 1}`} value={r.item} placeholder={itemLabel}
+                  onChange={(e) => onChange((l) => { l[i].item = e.target.value; })} />
+                <input className="input input--sm input--mono" style={{ minWidth: 0, textAlign: 'right' }} aria-label={`Quantity ${i + 1}`} type="number" min={0} value={r.qty}
+                  onChange={(e) => onChange((l) => { l[i].qty = Math.max(0, Number(e.target.value) || 0); })} />
+                <PackingInputs row={r} name={name} set={(f, v) => onChange((l) => { setPacking(l[i], f, v); })} />
+                <input className="input input--sm" style={{ minWidth: 0 }} aria-label={`Note ${i + 1}`} value={r.note ?? ''} placeholder="Note (optional)"
+                  onChange={(e) => onChange((l) => { l[i].note = e.target.value || undefined; })} />
+                {groups && onMove && (
+                  <select className="input input--sm" style={{ minWidth: 0 }} aria-label={`Group for ${name}`} value={current ?? ''} onChange={(e) => onMove(r.id, e.target.value || null)}>
+                    {groups.map((g) => <option key={g.id} value={g.id}>{g.name.trim() || 'Untitled group'}</option>)}
+                    <option value="">No group</option>
+                  </select>
+                )}
+                <button type="button" className="icon-btn icon-btn--danger" aria-label={`Remove ${name}`} onClick={() => onChange((l) => { l.splice(i, 1); })}><Icon fa="trash" size={14} /></button>
+              </div>
+            </Fragment>
+          );
+        })}
+        {drag?.marker === null && <DropLine />}
+        <div><Button size="small" variant="neutral" outlined icon="plus" onClick={() => onChange((l) => { l.push({ id: newId('m'), item: '', qty: 1, checked: false }); })}>Add row</Button></div>
+      </div>
+    );
+  }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', padding: '8px 0' }} onDragOver={drag?.overEnd} onDrop={drag?.drop}>
       {rows.map((r, i) => (

@@ -73,7 +73,8 @@ export function contentSlots(s: Sector): string[] {
 
 /** The content alone, without on-site ticks or metadata: two equal fingerprints mean nothing was edited. */
 export function contentPrint(s: Sector, slot: string): string {
-  const strip = (v: unknown) => JSON.stringify(v, (k, x) => (['checked', 'done', 'edited', 'final', 'unlocked', 'on'].includes(k) ? undefined : x));
+  // Ticks and packing (box, pallet, truck) aren't the list's content: changing them isn't an edit and is allowed on a final list.
+  const strip = (v: unknown) => JSON.stringify(v, (k, x) => (['checked', 'done', 'edited', 'final', 'unlocked', 'on', 'box', 'pallet', 'truck'].includes(k) ? undefined : x));
   if (isContentKey(slot)) return strip(s.blocks[slot]);
   const c = s.custom.find((x) => x.id === slot);
   return c ? strip({ rows: c.rows, steps: c.steps, shots: c.shots, label: c.label, url: c.url, foot: c.foot, name: c.name }) : '';

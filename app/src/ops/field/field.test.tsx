@@ -106,6 +106,19 @@ describe('Field view', () => {
     expect(screen.getByRole('checkbox', { name: new RegExp(`^${own.item}, quantity`) }).compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('shows box, pallet and truck as a small line under each phone card, and can show what is on each truck', async () => {
+    opsStore().saveSector('rooms', (x) => { Object.assign(x.blocks.mainMat.rows[0], { box: '5', truck: 'T Green' }); });
+    const row = opsStore().sector('rooms')!.blocks.mainMat.rows[0];
+    const user = await renderAs('crew', '/field/rooms?tab=materials');
+    const card = await screen.findByRole('checkbox', { name: new RegExp(`^${row.item}, quantity`) });
+    expect(card).toHaveTextContent('Box 5');
+    expect(card).toHaveTextContent('T Green');
+    expect(within(card).getAllByLabelText('Not assigned yet')).toHaveLength(1); // the pallet
+    await user.click(screen.getByRole('button', { name: 'Truck' }));
+    expect(screen.getByRole('button', { name: /^T Green/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /^Not assigned yet/ })).toBeInTheDocument();
+  });
+
   it('says so when instructions are empty, instead of showing a status', async () => {
     opsStore().unlockFinal('customer', 'instr', 'p-marcelo');
     opsStore().saveSector('customer', (x) => { x.blocks.instr.steps = []; });
