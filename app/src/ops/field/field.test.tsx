@@ -107,15 +107,17 @@ describe('Field view', () => {
   });
 
   it('shows box, pallet and truck as a small line under each phone card, and can show what is on each truck', async () => {
-    opsStore().saveSector('rooms', (x) => { Object.assign(x.blocks.mainMat.rows[0], { box: '5', truck: 'T Green' }); });
+    const green = opsStore().addTruck();
+    opsStore().updateTruck(green, { color: 'Green' });
+    opsStore().saveSector('rooms', (x) => { Object.assign(x.blocks.mainMat.rows[0], { box: '5', truck: green }); });
     const row = opsStore().sector('rooms')!.blocks.mainMat.rows[0];
     const user = await renderAs('crew', '/field/rooms?tab=materials');
     const card = await screen.findByRole('checkbox', { name: new RegExp(`^${row.item}, quantity`) });
     expect(card).toHaveTextContent('Box 5');
-    expect(card).toHaveTextContent('T Green');
+    expect(card).toHaveTextContent('T1 · Green');
     expect(within(card).getAllByLabelText('Not assigned yet')).toHaveLength(1); // the pallet
     await user.click(screen.getByRole('button', { name: 'Truck' }));
-    expect(screen.getByRole('button', { name: /^T Green/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /^T1 · Green/ })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /^Not assigned yet/ })).toBeInTheDocument();
   });
 

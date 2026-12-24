@@ -6,7 +6,7 @@ import { customKind } from '../data/meta';
 import { dateLabel, dayLabel, materialGroups, plansOf, sizeLabel } from '../data/selectors';
 import { addGroup, editSection, isGrouped, matSections, moveGroup, placeGroup, placeRow, removeGroup, renameGroup, type MatSection } from '../data/matGroups';
 import type { CustomBlock, FileRef, MatBlock, MatGroup, MatRow, PlanKey, Sector, Step } from '../data/types';
-import { opsStore } from '../data/store';
+import { opsStore, useOps } from '../data/store';
 import { plural } from '../data/tasks';
 import { discardPdf, storePdf, type FileWhere } from '../files/fileStore';
 import { countPages } from '../files/pdf';
@@ -289,6 +289,7 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
   const done = rows.filter((r) => r.checked).length;
   const { isCollapsed, toggle } = useCollapsed(meId);
   const [view, setView] = useMatView(meId);
+  const { trucks } = useOps();
   const by = !editing && view !== 'items' ? view : null;
   const listOf = new Map(groups.flatMap((g) => g.rows.map((r) => [r.id, g.key] as const)));
   return (
@@ -307,11 +308,11 @@ export function MaterialCard({ s, editing, change, ownerName, canCheck, toggleRo
       )}
       {!editing && rows.length > 0 && <div style={{ marginBottom: 12 }}><ViewBySwitch value={view} onChange={setView} /></div>}
       {/* By truck, pallet or box: every line of both lists under what it's packed on, unassigned last. */}
-      {by && byLogistics(groups.flatMap((g) => g.rows.map((row) => ({ row }))), by).map((bucket) => {
+      {by && byLogistics(groups.flatMap((g) => g.rows.map((row) => ({ row }))), by, trucks).map((bucket) => {
         const key = `${s.id}:by-${by}:${bucket.key ?? 'none'}`;
         const sec = { id: key, name: bucket.name, rows: bucket.lines.map((l) => l.row) };
         return (
-          <GroupSection key={key} sec={sec} collapsed={isCollapsed(key)} toggle={() => toggle(key)} label={by === 'truck' && bucket.key ? <TruckTag name={bucket.key} /> : undefined}>
+          <GroupSection key={key} sec={sec} collapsed={isCollapsed(key)} toggle={() => toggle(key)} label={by === 'truck' && bucket.key ? <TruckTag id={bucket.key} /> : undefined}>
             <MatTable logistics rows={sec.rows} canCheck={canCheck} toggle={(id) => toggleRow(listOf.get(id)!, id)} />
           </GroupSection>
         );

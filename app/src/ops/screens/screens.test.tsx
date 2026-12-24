@@ -310,10 +310,15 @@ describe('Sector page', () => {
   });
 
   it('shows material lists as a table with ITEM · QTY · BOX · PALLET · TRUCK, and can show them by truck', async () => {
-    opsStore().saveSector('customer', (x) => {
+    const st = opsStore();
+    const blue = st.addTruck();
+    const red = st.addTruck();
+    st.updateTruck(blue, { color: 'Blue', number: 2 });
+    st.updateTruck(red, { color: 'Red', number: 1 });
+    st.saveSector('customer', (x) => {
       const [a, b] = x.blocks.mainMat.rows;
-      Object.assign(a, { box: '12', pallet: '3', truck: 'T Red' });
-      Object.assign(b, { truck: 'T Blue' });
+      Object.assign(a, { box: '12', pallet: '3', truck: red });
+      Object.assign(b, { truck: blue });
     });
     const user = await renderAs('admin', '/sectors/customer');
     const card = document.getElementById('material')!;
@@ -321,8 +326,8 @@ describe('Sector page', () => {
     expect(within(card).getAllByLabelText('Not assigned yet').length).toBeGreaterThan(0);
     await user.click(within(card).getByRole('button', { name: 'Truck' }));
     const heads = within(card).getAllByRole('button', { expanded: true }).map((b) => b.textContent);
-    expect(heads[0]).toMatch(/^T Red/);
-    expect(heads[1]).toMatch(/^T Blue/);
+    expect(heads[0]).toMatch(/^T1 · Red/);
+    expect(heads[1]).toMatch(/^T2 · Blue/);
     expect(heads.at(-1)).toMatch(/^Not assigned yet/);
     // Ticking works in this view too
     const first = opsStore().sector('customer')!.blocks.mainMat.rows[0];
@@ -332,6 +337,9 @@ describe('Sector page', () => {
   });
 
   it('fills box, pallet or truck on several lines at once, without counting as an edit of the list', async () => {
+    opsStore().addTruck();
+    const blue = opsStore().addTruck();
+    opsStore().updateTruck(blue, { color: 'Blue' });
     const user = await renderAs('admin', '/sectors/goodie-booth?edit=1');
     const before = opsStore().sector('goodie-booth')!.blocks.mainMat;
     const [a, b] = before.rows;
@@ -340,13 +348,13 @@ describe('Sector page', () => {
     const bar = screen.getAllByRole('group', { name: 'Apply box, pallet or truck to selected lines' })[0];
     expect(within(bar).getByText('2 selected')).toBeInTheDocument();
     await user.type(within(bar).getByRole('textbox', { name: 'Box for selected' }), '12');
-    await user.selectOptions(within(bar).getByRole('combobox', { name: 'Truck for selected' }), 'T Blue');
+    await user.selectOptions(within(bar).getByRole('combobox', { name: 'Truck for selected' }), 'T2 · Blue');
     await user.click(within(bar).getByRole('button', { name: 'Apply to selected' }));
     await user.type(screen.getByRole('textbox', { name: `Pallet for ${a.item}` }), '4');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     const after = opsStore().sector('goodie-booth')!.blocks.mainMat;
-    expect(after.rows[0]).toMatchObject({ box: '12', truck: 'T Blue', pallet: '4' });
-    expect(after.rows[1]).toMatchObject({ box: '12', truck: 'T Blue' });
+    expect(after.rows[0]).toMatchObject({ box: '12', truck: blue, pallet: '4' });
+    expect(after.rows[1]).toMatchObject({ box: '12', truck: blue });
     expect(after.rows[1].pallet).toBeUndefined();
     expect(after.rows.slice(2).every((r) => !r.box && !r.truck)).toBe(true);
     expect(after.edited).toEqual(before.edited);
@@ -372,5 +380,39 @@ describe('Sector page', () => {
     const user = await renderAs('admin', '/sectors/goodie-booth');
     await user.click(screen.getByRole('link', { name: 'Goodie Bag Assembly Line' }));
     expect(screen.getByRole('heading', { name: 'Goodie Bag Assembly Line' })).toBeInTheDocument();
+  });
+});
+
+describe('Trucks', () => {
+  it('lets an admin number trucks in load order, add a colour and a note later, and every line shows it', async () => {
+    const user = await renderAs('admin', '/trucks');
+    expect(await screen.findByText(/No trucks yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add truck' }));
+    await user.click(screen.getByRole('button', { name: 'Add truck' }));
+    expect(screen.getByRole('link', { name: 'Trucks · 2' })).toBeInTheDocument();
+    const [t1, t2] = opsStore().get().trucks!;
+    opsStore().saveSector('customer', (x) => { x.blocks.mainMat.rows[0].truck = t1.id; x.blocks.mainMat.rows[1].truck = t1.id; });
+    const colour = screen.getByRole('combobox', { name: 'Colour for T1' });
+    await user.type(colour, 'Red{Enter}');
+    expect(opsStore().get().trucks!.find((t) => t.id === t1.id)!.color).toBe('Red');
+    await user.type(screen.getByRole('textbox', { name: 'Note for T1 · Red' }), 'Plate 7XY{Tab}');
+    expect(opsStore().get().trucks!.find((t) => t.id === t1.id)!.note).toBe('Plate 7XY');
+    // T1 is unloaded second after all: swap the numbers
+    const n2 = screen.getByRole('spinbutton', { name: 'Number for T2' });
+    await user.clear(n2); await user.type(n2, '5{Enter}');
+    expect(opsStore().get().trucks!.find((t) => t.id === t2.id)!.number).toBe(5);
+    const row = screen.getByRole('combobox', { name: 'Colour for T1 · Red' }).closest('tr')!;
+    expect(row).toHaveTextContent('2'); // two lines on it
+    await user.click(within(row).getByRole('button', { name: 'Remove T1 · Red' }));
+    expect(within(row).getByText('2 lines will show no truck.')).toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: 'Remove' }));
+    expect(opsStore().get().trucks!.map((t) => t.id)).toEqual([t2.id]);
+    expect(opsStore().sector('customer')!.blocks.mainMat.rows.slice(0, 2).every((r) => !r.truck)).toBe(true);
+  });
+
+  it('is left out for anyone but an admin', async () => {
+    await renderAs('editor', '/trucks');
+    expect(await screen.findByRole('heading', { name: 'Prep dashboard' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Trucks/ })).not.toBeInTheDocument();
   });
 });

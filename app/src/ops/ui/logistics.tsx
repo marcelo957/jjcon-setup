@@ -1,25 +1,28 @@
 import { useState } from 'react';
 import { Button } from '../../ds/Button';
-import { LOGISTICS, TRUCKS, truckColor, type LogisticsField } from '../data/logistics';
+import { colorHex, findTruck, LOGISTICS, sortTrucks, truckLabel, type LogisticsField } from '../data/logistics';
+import { useOps } from '../data/store';
 import type { MatRow } from '../data/types';
 import type { MatView } from './collapse';
 
 /** An empty box, pallet or truck: not assigned yet, not missing. */
 export const Dash = () => <span title="Not assigned yet" aria-label="Not assigned yet" style={{ color: 'var(--color-neutral-gray-300)' }}>–</span>;
 
-/** A truck by its colour: a dot and "T Red". */
-export function TruckTag({ name }: { name?: string }) {
-  if (!name?.trim()) return <Dash />;
-  const color = truckColor(name);
+/** A truck from the event's list: "T1", or a colour dot and "T1 · Red" once its colour is known. */
+export function TruckTag({ id }: { id?: string }) {
+  const { trucks } = useOps();
+  const t = findTruck(trucks, id);
+  if (!t) return <Dash />;
+  const hex = colorHex(t.color);
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
-      {color && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 999, background: color, border: '1px solid rgba(0,0,0,.35)', flex: '0 0 10px' }} />}
-      {name}
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }} title={t.note || undefined}>
+      {hex && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 999, background: hex, border: '1px solid rgba(0,0,0,.35)', flex: '0 0 10px' }} />}
+      {truckLabel(t)}
     </span>
   );
 }
 
-export const packingValue = (r: MatRow, f: LogisticsField) => (f === 'truck' ? <TruckTag name={r.truck} /> : r[f]?.trim() ? r[f] : <Dash />);
+export const packingValue = (r: MatRow, f: LogisticsField) => (f === 'truck' ? <TruckTag id={r.truck} /> : r[f]?.trim() ? r[f] : <Dash />);
 
 const VIEWS: { id: MatView; label: string }[] = [{ id: 'items', label: 'Items' }, { id: 'truck', label: 'Truck' }, { id: 'pallet', label: 'Pallet' }, { id: 'box', label: 'Box' }];
 
@@ -40,13 +43,16 @@ export function ViewBySwitch({ value, onChange, big }: { value: MatView; onChang
   );
 }
 
-/** A truck picker: "–" for not assigned, then each truck by colour (and an unlisted value already saved). */
+/** A truck picker from the event's truck list, in load order; "–" for not assigned. */
 export function TruckSelect({ value, onChange, label, keepLabel }: { value: string; onChange: (v: string) => void; label: string; keepLabel?: string }) {
+  const trucks = sortTrucks(useOps().trucks);
+  const known = trucks.some((t) => t.id === value);
   return (
-    <select className="input input--sm" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} style={{ minWidth: 0 }}>
+    <select className="input input--sm" aria-label={label} value={known ? value : ''} onChange={(e) => onChange(e.target.value)} style={{ minWidth: 0 }}
+      title={trucks.length ? undefined : 'No trucks yet: an admin adds them under Settings → Trucks'}>
       <option value="">{keepLabel ?? '–'}</option>
-      {TRUCKS.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
-      {value && !TRUCKS.some((t) => t.name === value) && <option value={value}>{value}</option>}
+      {trucks.map((t) => <option key={t.id} value={t.id}>{truckLabel(t)}</option>)}
+      {!trucks.length && <option value="" disabled>No trucks yet (Settings → Trucks)</option>}
     </select>
   );
 }

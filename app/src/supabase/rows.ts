@@ -9,7 +9,7 @@ import type {
  */
 
 export type Row = Record<string, string | number | boolean | null>;
-export const TABLES = ['people', 'sectors', 'content_blocks', 'material_groups', 'material_items', 'steps', 'info_rows', 'photo_entries', 'tasks'] as const;
+export const TABLES = ['people', 'trucks', 'sectors', 'content_blocks', 'material_groups', 'material_items', 'steps', 'info_rows', 'photo_entries', 'tasks'] as const;
 export type Table = typeof TABLES[number];
 export type Tables = Record<Table, Row[]>;
 
@@ -40,8 +40,9 @@ function metaCols(m: ContentMeta): Row {
 }
 
 export function toRows(d: OpsData): Tables {
-  const t: Tables = { people: [], sectors: [], content_blocks: [], material_groups: [], material_items: [], steps: [], info_rows: [], photo_entries: [], tasks: [] };
+  const t: Tables = { people: [], trucks: [], sectors: [], content_blocks: [], material_groups: [], material_items: [], steps: [], info_rows: [], photo_entries: [], tasks: [] };
 
+  (d.trucks ?? []).forEach((x) => t.trucks.push({ id: x.id, number: x.number, color: n(x.color), note: n(x.note) }));
   d.people.forEach((p) => t.people.push({
     id: p.id, name: p.name, job_title: p.role ?? '', email: n(p.email), active: p.active,
     deactivated_at: n(p.deactivatedAt), deactivated_by: n(p.deactivatedBy), added_inline_at: n(p.addedInlineAt)
@@ -236,6 +237,8 @@ export function fromRows(t: Tables): OpsData {
   });
 
   const d: OpsData = { version: 1, people, sectors };
+  const trucks = (t.trucks ?? []).map((r) => ({ id: r.id as string, number: Number(r.number), ...(str(r.color) ? { color: r.color as string } : {}), ...(str(r.note) ? { note: r.note as string } : {}) }));
+  if (trucks.length) d.trucks = trucks.sort((a, b) => a.number - b.number || a.id.localeCompare(b.id));
   if (tasksUpdated) d.tasksUpdated = tasksUpdated;
   return d;
 }

@@ -44,6 +44,9 @@ Run these in order, once each, in Supabase → **SQL Editor** → **New query** 
     Table"…). Lines in no group stay as they are. Run it before the app update with groups goes live.
 12. `16_material_logistics.sql` — box, pallet and truck on each material line (optional; empty means
     not assigned yet). Run it before the app update with those columns goes live.
+12b. `17_trucks.sql` — the event's truck list (Settings → Trucks): T1, T2… in load order, colour and
+    note added later. Moves trucks already typed on lines onto the list. Admins only change the list.
+    Run it before the app update with the Trucks page goes live.
 13. `functions/invite/index.ts` — step 4b, the **invite** Edge Function the People page calls to
    send (or re-send) an invitation. Deploy it in Supabase → Edge Functions → Deploy a new function
    → Via Editor, named `invite`, with "Verify JWT" left on. Only an active admin can use it; it

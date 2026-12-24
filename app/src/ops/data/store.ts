@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import { BLOCK_DEFS, PLAN_KEYS } from './meta';
 import { seedData } from './seed';
 import { addDays, splitKey } from './tasks';
-import type { BlockKey, CustomBlock, MatBlock, FileRef, GroupId, OpsData, Person, PlanKey, Rotation, Sector, TaskState } from './types';
+import type { BlockKey, CustomBlock, MatBlock, Truck, FileRef, GroupId, OpsData, Person, PlanKey, Rotation, Sector, TaskState } from './types';
 
 /**
  * The console's data. Every screen reads it through `useOps()` and changes it only through these
@@ -107,6 +107,35 @@ export class OpsStore {
 
   sector(id: string) {
     return this.data.sectors.find((s) => s.id === id);
+  }
+
+  /** A new truck, next in load order. Its colour and note come later. */
+  addTruck(): string {
+    const id = `tr-${Math.random().toString(36).slice(2, 9)}`;
+    const next = structuredClone(this.data);
+    const number = Math.max(0, ...(next.trucks ?? []).map((t) => t.number)) + 1;
+    next.trucks = [...(next.trucks ?? []), { id, number }];
+    this.commit(next);
+    return id;
+  }
+
+  /** Renumber a truck, or set its colour or note; every line on it shows the change. */
+  updateTruck(id: string, patch: Partial<Pick<Truck, 'number' | 'color' | 'note'>>) {
+    const next = structuredClone(this.data);
+    const t = next.trucks?.find((x) => x.id === id);
+    if (!t) return;
+    if (patch.number !== undefined && Number.isFinite(patch.number) && patch.number > 0) t.number = Math.floor(patch.number);
+    (['color', 'note'] as const).forEach((k) => { if (k in patch) { const v = patch[k]?.trim(); if (v) t[k] = v; else delete t[k]; } });
+    this.commit(next);
+  }
+
+  /** Take a truck off the list; lines that were on it go back to "not assigned yet". */
+  removeTruck(id: string) {
+    const next = structuredClone(this.data);
+    next.trucks = (next.trucks ?? []).filter((t) => t.id !== id);
+    if (!next.trucks.length) delete next.trucks;
+    next.sectors.forEach((s) => (['mainMat', 'netMat'] as const).forEach((k) => s.blocks[k].rows.forEach((r) => { if (r.truck === id) delete r.truck; })));
+    this.commit(next);
   }
 
   /** Inline "Add person" from an assignment field: a name only, filled in later on the People page. */
